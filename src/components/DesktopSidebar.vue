@@ -1,0 +1,184 @@
+<script setup lang="ts">
+import { useLibrary } from '../stores/library'
+import { toast } from '../ui'
+import Icon from './Icon.vue'
+
+const lib = useLibrary()
+
+const mainNav = [
+  { to: '/', label: '主页', icon: 'home', exact: true },
+  { to: '/browse', label: '浏览', icon: 'grid' },
+  { to: '/search', label: '搜索', icon: 'search' },
+]
+
+const libNav = [
+  { to: '/collection/recents', label: '最近播放', icon: 'clock' },
+  { to: '/collection/artists', label: '艺人', icon: 'artist' },
+  { to: '/collection/albums', label: '专辑', icon: 'note' },
+  { to: '/collection/songs', label: '歌曲', icon: 'note' },
+  { to: '/collection/favorites', label: '喜爱', icon: 'heart' },
+  { to: '/collection/offline', label: '已下载', icon: 'downloaded' },
+  { to: '/collection/local', label: '本机音乐', icon: 'folder' },
+]
+
+function newPl() {
+  const n = prompt('新歌单名称')
+  if (n) { lib.createPlaylist(n); toast('已创建歌单') }
+}
+
+async function quickImport(e: Event) {
+  const files = (e.target as HTMLInputElement).files
+  if (!files?.length) return
+  const n = await lib.importLocal([...files])
+  toast(n ? `已导入 ${n} 首本机音乐` : '未识别到音频文件')
+}
+</script>
+
+<template>
+  <aside class="sidebar glass">
+    <RouterLink to="/" class="brand">
+      <img :src="'./icon.svg'" alt="" class="brand-icon" />
+      <div>
+        <div class="brand-name">星音电台</div>
+        <div class="brand-sub">Ayer StarRadio</div>
+      </div>
+    </RouterLink>
+
+    <div class="nav-scroll">
+      <div class="nav-sec">
+        <RouterLink
+          v-for="item in mainNav"
+          :key="item.to"
+          :to="item.to"
+          class="slink"
+          :class="{ exact: item.exact }"
+        >
+          <Icon :name="item.icon" :size="19" class="sicon" />
+          <span>{{ item.label }}</span>
+        </RouterLink>
+      </div>
+
+      <div class="nav-label">资料库</div>
+      <div class="nav-sec">
+        <RouterLink v-for="item in libNav" :key="item.to" :to="item.to" class="slink">
+          <Icon :name="item.icon" :size="19" class="sicon" />
+          <span>{{ item.label }}</span>
+          <small v-if="item.to === '/collection/offline' && lib.offlineIds.length" class="badge">{{ lib.offlineIds.length }}</small>
+          <small v-else-if="item.to === '/collection/local' && lib.localTracks.length" class="badge">{{ lib.localTracks.length }}</small>
+        </RouterLink>
+      </div>
+
+      <div class="nav-label row-between">
+        <span>播放列表</span>
+        <button class="add-pl" aria-label="新建歌单" title="新建歌单" @click="newPl"><Icon name="plus" :size="15" /></button>
+      </div>
+      <div class="nav-sec">
+        <RouterLink v-for="pl in lib.playlists" :key="pl.id" :to="`/collection/playlist/${pl.id}`" class="slink">
+          <Icon name="list" :size="18" class="sicon" />
+          <span>{{ pl.name }}</span>
+          <small class="badge">{{ pl.trackIds.length }}</small>
+        </RouterLink>
+        <button v-if="!lib.playlists.length" class="slink muted" @click="newPl">
+          <Icon name="plus" :size="18" class="sicon" />
+          <span>新建歌单…</span>
+        </button>
+      </div>
+    </div>
+
+    <div class="side-foot">
+      <label class="slink">
+        <Icon name="folder" :size="18" class="sicon" />
+        <span>导入本地音乐</span>
+        <input type="file" multiple accept="audio/*,.mp3,.flac,.wav,.m4a,.ogg,.aac,.opus,.lrc" hidden @change="quickImport" />
+      </label>
+      <RouterLink to="/settings" class="slink">
+        <Icon name="gear" :size="18" class="sicon" />
+        <span>设置与皮肤</span>
+      </RouterLink>
+    </div>
+  </aside>
+</template>
+
+<style scoped>
+.sidebar {
+  display: none;
+}
+@media (min-width: 900px) {
+  .sidebar {
+    position: fixed;
+    top: 0;
+    left: 0;
+    bottom: 0;
+    width: var(--sidebar-w);
+    z-index: 42;
+    display: flex;
+    flex-direction: column;
+    padding: 18px 12px 14px;
+    border-right: .5px solid var(--sep);
+    box-shadow: none;
+  }
+}
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 4px 10px 16px;
+  text-decoration: none;
+}
+.brand-icon {
+  width: 34px;
+  height: 34px;
+  border-radius: 8px;
+}
+.brand-name { font-weight: 700; font-size: 16px; line-height: 1.2; }
+.brand-sub { font-size: 11px; color: var(--label-2); }
+.nav-scroll {
+  flex: 1;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+.nav-sec { display: flex; flex-direction: column; gap: 2px; }
+.nav-label {
+  margin: 16px 10px 6px;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--label-2);
+  letter-spacing: .04em;
+  text-transform: uppercase;
+}
+.row-between { display: flex; align-items: center; justify-content: space-between; }
+.add-pl { color: var(--accent); display: grid; place-items: center; padding: 2px; border-radius: 5px; }
+.add-pl:hover { background: var(--fill); }
+.slink {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 9px;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--label);
+  text-decoration: none;
+  cursor: pointer;
+  transition: background .15s;
+}
+.slink span { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: left; }
+.slink:hover { background: var(--fill); }
+.sicon { color: var(--accent); flex: none; }
+.slink.router-link-active:not(.exact),
+.slink.exact.router-link-exact-active {
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  color: var(--accent);
+  font-weight: 600;
+}
+.slink.muted { color: var(--label-2); }
+.badge { font-size: 12px; color: var(--label-2); font-variant-numeric: tabular-nums; }
+.side-foot {
+  padding-top: 10px;
+  margin-top: 8px;
+  border-top: .5px solid var(--sep);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+</style>

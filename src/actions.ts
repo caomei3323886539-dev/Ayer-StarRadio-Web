@@ -1,22 +1,59 @@
 import type { Track } from './lib/catalog'
 import { useLibrary } from './stores/library'
 import { usePlayer } from './stores/player'
-import { openSheet, toast } from './ui'
+import { openSheet, toast, type SheetAction } from './ui'
 import router from './router'
 
 /** 单曲长按/更多菜单 */
 export function trackMenu(t: Track, opts: { playlistId?: string } = {}) {
   const lib = useLibrary()
   const player = usePlayer()
-  const actions = [
+  const isLocal = t.id.startsWith('local:')
+  const cached = lib.isOffline(t.id)
+
+  const actions: SheetAction[] = [
     { label: '下一首播放', icon: 'queue', run: () => { player.playNext(t); toast('将在下一首播放') } },
     { label: '添加到播放队列', icon: 'list', run: () => { player.addToQueue(t); toast('已添加到队列') } },
     { label: lib.isFav(t.id) ? '取消喜爱' : '喜爱', icon: 'heart', run: () => lib.toggleFav(t.id) },
     { label: '添加到歌单…', icon: 'plus', run: () => playlistPicker(t) },
+  ]
+
+  if (!isLocal) {
+    if (cached) {
+      actions.push({
+        label: '移除离线缓存',
+        icon: 'trash',
+        run: async () => { await lib.removeDownload(t); toast('已移除离线缓存') },
+      })
+    } else {
+      actions.push({
+        label: '离线缓存单曲',
+        icon: 'download',
+        run: async () => {
+          toast('开始离线缓存…')
+          try {
+            await lib.download(t)
+            toast(`已离线缓存「${t.title}」`)
+          } catch {
+            toast('缓存失败，请检查网络')
+          }
+        },
+      })
+    }
+  }
+
+  actions.push(
+    { label: '前往艺人', icon: 'artist', run: () => { player.expanded = false; router.push({ name: 'artist', params: { name: t.artist } }) } },
     { label: '前往专辑', icon: 'note', run: () => { player.expanded = false; router.push({ name: 'album', params: { name: t.album || t.title } }) } },
     { label: '分享歌曲', icon: 'share', run: () => share(t) },
-  ]
-  if (opts.playlistId) actions.push({ label: '从歌单中移除', icon: 'trash', danger: true, run: () => lib.removeFromPlaylist(opts.playlistId!, t.id) } as never)
+  )
+
+  if (opts.playlistId) {
+    actions.push({ label: '从歌单中移除', icon: 'trash', danger: true, run: () => lib.removeFromPlaylist(opts.playlistId!, t.id) })
+  }
+  if (isLocal) {
+    actions.push({ label: '从本机音乐移除', icon: 'trash', danger: true, run: async () => { await lib.removeLocal(t.id); toast('已从本机音乐移除') } })
+  }
   openSheet({ track: t, actions })
 }
 

@@ -2,6 +2,7 @@
 import { onMounted } from 'vue'
 import { useLibrary } from './stores/library'
 import { useSettings } from './stores/settings'
+import DesktopSidebar from './components/DesktopSidebar.vue'
 import TabBar from './components/TabBar.vue'
 import MiniPlayer from './components/MiniPlayer.vue'
 import NowPlaying from './components/NowPlaying.vue'
@@ -14,9 +15,12 @@ onMounted(() => lib.refresh())
 
 <template>
   <div class="skin-glow" />
-  <RouterView v-slot="{ Component }">
-    <Transition name="fade" mode="out-in"><component :is="Component" /></Transition>
-  </RouterView>
+  <DesktopSidebar />
+  <main class="app-main">
+    <RouterView v-slot="{ Component }">
+      <Transition name="fade" mode="out-in"><component :is="Component" /></Transition>
+    </RouterView>
+  </main>
   <MiniPlayer />
   <TabBar />
   <NowPlaying />

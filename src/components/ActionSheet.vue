@@ -38,7 +38,7 @@ function run(fn: () => void) { ui.sheet = null; setTimeout(fn, 0) }
 .act:active { background: var(--fill); }
 .danger { color: #ff3b30; }
 .cancel { padding: 16px; font-size: 17px; font-weight: 600; color: var(--accent); }
-.toast { position: fixed; left: 50%; top: 40%; transform: translate(-50%, -50%); padding: 14px 22px; border-radius: 14px; z-index: 100; font-weight: 600; }
+.toast { position: fixed; left: 50%; top: 40%; transform: translate(-50%, -50%); padding: 12px 20px; border-radius: 14px; z-index: 100; font-weight: 600; width: max-content; max-width: min(88vw, 380px); text-align: center; }
 .up-enter-active, .up-leave-active { transition: transform .3s cubic-bezier(.2,.9,.3,1); }
 .up-enter-from, .up-leave-to { transform: translateY(110%); }
 </style>

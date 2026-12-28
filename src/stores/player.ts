@@ -3,6 +3,8 @@ import { computed, ref, watch } from 'vue'
 import type { Track } from '../lib/catalog'
 import { parseLrc, type LyricLine } from '../lib/lyrics'
 import { useLibrary } from './library'
+import { playableUrl } from '../lib/offline'
+import * as fx from '../lib/effects'
 
 export type RepeatMode = 'off' | 'all' | 'one'
 
@@ -10,6 +12,12 @@ export const usePlayer = defineStore('player', () => {
   const lib = useLibrary()
   const audio = new Audio()
   audio.preload = 'auto'
+  audio.crossOrigin = 'anonymous'
+  const preset = ref<fx.PresetId>((localStorage.getItem('ayer:preset') as fx.PresetId) || 'standard')
+  const vinyl = ref(localStorage.getItem('ayer:vinyl') === '1')
+  watch(vinyl, (v) => localStorage.setItem('ayer:vinyl', v ? '1' : '0'))
+  watch(preset, (v) => { localStorage.setItem('ayer:preset', v); if (v !== 'standard') fx.attach(audio); fx.apply(v) })
+  function ensureFx() { if (preset.value !== 'standard' && fx.attach(audio)) fx.apply(preset.value) }
 
   const queue = ref<Track[]>([])
   const index = ref(-1)
@@ -69,13 +77,18 @@ export const usePlayer = defineStore('player', () => {
     }
   }
 
-  function start(i: number) {
+  let seq = 0
+  async function start(i: number) {
     index.value = i
     const t = queue.value[i]
     if (!t) return
-    audio.src = t.audioUrl
-    audio.playbackRate = rate.value
+    const my = ++seq
+    ensureFx()
     time.value = 0
+    const url = await playableUrl(t)
+    if (my !== seq) return
+    audio.src = url
+    audio.playbackRate = rate.value
     audio.play().catch(() => {})
     lib.addRecent(t.id)
     loadLyrics(t)
@@ -92,7 +105,7 @@ export const usePlayer = defineStore('player', () => {
   }
   function toggle() {
     if (!current.value) { if (lib.tracks.length) playList(lib.tracks); return }
-    audio.paused ? audio.play() : audio.pause()
+    if (audio.paused) { ensureFx(); audio.play() } else audio.pause()
   }
   function next(auto = false) {
     if (!queue.value.length) return
@@ -165,7 +178,7 @@ export const usePlayer = defineStore('player', () => {
 
   return {
     queue, index, current, playing, buffering, time, duration, shuffle, repeat, rate, volume, expanded,
-    lyrics, upNext, sleepAt, sleepEndOfTrack,
+    lyrics, upNext, preset, vinyl, sleepAt, sleepEndOfTrack,
     playList, toggle, next, prev, seek, toggleShuffle, cycleRepeat, playNext, addToQueue, jumpTo, setSleep,
   }
 })

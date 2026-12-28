@@ -34,6 +34,17 @@ const S: Record<string, string> = {
   volHigh: 'M4 9h4l5-4v14l-5-4H4zM16 8.5a5 5 0 0 1 0 7M19 5.5a9 9 0 0 1 0 13',
   check: 'M5 12l5 5 9-10',
   refresh: 'M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7',
+  download: 'M12 4v11M8 11l4 4 4-4M5 19h14',
+  downloaded: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7v7M9 11.5l3 3 3-3',
+  vinyl: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM12 12h.01',
+  cover: 'M4 4h16v16H4zM8 15l3-3 2 2 3-4 2 3',
+  sliders: 'M4 6h16M4 12h16M4 18h16M8 4v4M16 10v4M11 16v4',
+  card: 'M4 5a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2zM8 9h8M8 13h6M8 17h4',
+  artist: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 20a8 8 0 0 1 16 0',
+  folder: 'M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z',
+  close: 'M6 6l12 12M18 6 6 18',
+  copy: 'M9 9h10v11H9zM5 15H4V4h10v1',
+  expand: 'M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7',
 }
 </script>
 

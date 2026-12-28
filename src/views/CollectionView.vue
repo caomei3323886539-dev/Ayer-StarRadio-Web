@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, onBeforeUnmount, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useLibrary } from '../stores/library'
 import { usePlayer } from '../stores/player'
-import { openSheet } from '../ui'
+import { openSheet, toast } from '../ui'
 import type { Track } from '../lib/catalog'
 import Artwork from '../components/Artwork.vue'
 import TrackRow from '../components/TrackRow.vue'
@@ -17,18 +17,74 @@ const sort = ref<'default' | 'title' | 'artist'>((localStorage.getItem('ayer:sor
 
 const kind = computed(() => route.params.kind as string)
 const playlist = computed(() => lib.playlists.find((p) => p.id === route.params.id))
-const title = computed(() => ({ songs: '歌曲', favorites: '喜爱', recents: '最近播放', albums: '专辑', playlists: '歌单', new: '新歌上架' } as Record<string, string>)[kind.value] ?? playlist.value?.name ?? '')
+
+const TITLES: Record<string, string> = {
+  songs: '歌曲',
+  favorites: '喜爱',
+  recents: '最近播放',
+  albums: '专辑',
+  artists: '艺人',
+  playlists: '歌单',
+  offline: '已下载',
+  local: '本机音乐',
+  new: '新歌上架',
+}
+const title = computed(() => TITLES[kind.value] ?? playlist.value?.name ?? '')
+
 const list = computed<Track[]>(() => {
   let l: Track[] = []
-  if (kind.value === 'songs') l = lib.tracks
+  if (kind.value === 'songs') l = lib.allTracks
   else if (kind.value === 'favorites') l = lib.pick(lib.favorites)
   else if (kind.value === 'recents') return lib.pick(lib.recents)
+  else if (kind.value === 'offline') l = lib.pick(lib.offlineIds)
+  else if (kind.value === 'local') l = lib.localTracks
   else if (kind.value === 'new') l = lib.pick(lib.newIds)
   else if (kind.value === 'playlist') return playlist.value ? lib.pick(playlist.value.trackIds) : []
   if (sort.value === 'title') l = [...l].sort((a, b) => a.title.localeCompare(b.title, 'zh'))
   if (sort.value === 'artist') l = [...l].sort((a, b) => a.artist.localeCompare(b.artist, 'zh'))
   return l
 })
+
+// 整单离线缓存状态
+const batchStep = ref<{ cur: number; total: number } | null>(null)
+let batchAbort: AbortController | null = null
+const onlineUncachedCount = computed(() => list.value.filter((t) => !t.id.startsWith('local:') && !lib.isOffline(t.id)).length)
+const hasOnlineTracks = computed(() => list.value.some((t) => !t.id.startsWith('local:')))
+
+async function toggleBatchDownload() {
+  if (batchStep.value) {
+    batchAbort?.abort()
+    batchStep.value = null
+    toast('已取消批量离线缓存')
+    return
+  }
+  if (!onlineUncachedCount.value) {
+    toast('当前列表歌曲已全部离线缓存')
+    return
+  }
+  batchAbort = new AbortController()
+  const total = onlineUncachedCount.value
+  batchStep.value = { cur: 1, total }
+  await lib.downloadAll(list.value, (cur, tot) => { batchStep.value = { cur, total: tot } }, batchAbort.signal)
+  const aborted = batchAbort.signal.aborted
+  batchStep.value = null
+  batchAbort = null
+  if (!aborted) toast(`已完成离线缓存（${total} 首）`)
+}
+onBeforeUnmount(() => batchAbort?.abort())
+
+// 导入本机音乐（支持拖拽或文件选择，支持同名 .lrc 歌词）
+const dragging = ref(false)
+async function handleFiles(files: FileList | null | undefined) {
+  if (!files?.length) return
+  const n = await lib.importLocal([...files])
+  toast(n ? `成功导入 ${n} 首本机音乐` : '未识别到支持的音频文件')
+}
+function onDrop(e: DragEvent) {
+  dragging.value = false
+  handleFiles(e.dataTransfer?.files)
+}
+
 function sortSheet() {
   const o: [string, typeof sort.value][] = [['默认', 'default'], ['歌名 A–Z', 'title'], ['艺人', 'artist']]
   openSheet({ title: '排序方式', actions: o.map(([l, v]) => ({ label: l + (sort.value === v ? '  ✓' : ''), run: () => { sort.value = v; localStorage.setItem('ayer:sort', v) } })) })
@@ -36,45 +92,111 @@ function sortSheet() {
 function plMenu() {
   const p = playlist.value!
   openSheet({ title: p.name, actions: [
+    { label: '离线缓存全部', icon: 'download', run: toggleBatchDownload },
     { label: '重命名', run: () => { const n = prompt('歌单名称', p.name); if (n) lib.renamePlaylist(p.id, n) } },
-    { label: '删除歌单', danger: true, run: () => { if (confirm(`删除「${p.name}」？`)) { lib.deletePlaylist(p.id); router.back() } } },
+    { label: '删除歌单', icon: 'trash', danger: true, run: () => { if (confirm(`删除「${p.name}」？`)) { lib.deletePlaylist(p.id); router.back() } } },
   ] })
 }
 </script>
 
 <template>
-  <div class="page">
+  <div class="page" @dragover.prevent="dragging = true" @dragleave="dragging = false" @drop.prevent="onDrop">
     <div class="topbar">
       <button class="back" @click="$router.back()"><Icon name="back" :size="22" />资料库</button>
-      <button v-if="kind === 'playlist' && playlist" class="icon-btn accent" @click="plMenu"><Icon name="more" /></button>
-      <button v-else-if="['songs', 'favorites', 'new'].includes(kind)" class="link" @click="sortSheet">排序</button>
+      <div class="top-actions">
+        <label v-if="kind === 'local' || kind === 'songs'" class="link import-link">
+          <Icon name="folder" :size="18" />导入本地音乐
+          <input type="file" multiple accept="audio/*,.mp3,.flac,.wav,.m4a,.ogg,.aac,.opus,.lrc" hidden @change="handleFiles(($event.target as HTMLInputElement).files)" />
+        </label>
+        <button v-if="kind === 'playlist' && playlist" class="icon-btn accent" aria-label="歌单菜单" @click="plMenu"><Icon name="more" /></button>
+        <button v-else-if="['songs', 'favorites', 'offline', 'local', 'new'].includes(kind)" class="link" @click="sortSheet">排序</button>
+      </div>
     </div>
+
     <h1 class="h1">{{ title }}</h1>
 
     <div v-if="kind === 'albums'" class="grid2">
-      <RouterLink v-for="a in lib.albums" :key="a.name" class="card" :to="{ name: 'album', params: { name: a.name } }"><Artwork :src="a.cover" /><div class="ct">{{ a.name }}</div><div class="cs">{{ a.artist }}</div></RouterLink>
+      <RouterLink v-for="a in lib.albums" :key="a.name" class="card" :to="{ name: 'album', params: { name: a.name } }">
+        <Artwork :src="a.cover" /><div class="ct">{{ a.name }}</div><div class="cs">{{ a.artist }}</div>
+      </RouterLink>
     </div>
+
+    <div v-else-if="kind === 'artists'" class="artist-grid">
+      <RouterLink v-for="ar in lib.artists" :key="ar.name" class="artist-card" :to="{ name: 'artist', params: { name: ar.name } }">
+        <Artwork :src="ar.cover" :radius="999" class="artist-av" />
+        <div class="ct">{{ ar.name }}</div>
+        <div class="cs">{{ ar.tracks.length }} 首歌曲</div>
+      </RouterLink>
+    </div>
+
     <div v-else-if="kind === 'playlists'" class="grid2">
-      <RouterLink v-for="p in lib.playlists" :key="p.id" class="card" :to="`/collection/playlist/${p.id}`"><Artwork :src="lib.get(p.trackIds[0])?.coverUrl ?? null" /><div class="ct">{{ p.name }}</div><div class="cs">{{ p.trackIds.length }} 首</div></RouterLink>
+      <RouterLink v-for="p in lib.playlists" :key="p.id" class="card" :to="`/collection/playlist/${p.id}`">
+        <Artwork :src="lib.get(p.trackIds[0])?.coverUrl ?? null" /><div class="ct">{{ p.name }}</div><div class="cs">{{ p.trackIds.length }} 首</div>
+      </RouterLink>
       <p v-if="!lib.playlists.length" class="empty">还没有歌单，在资料库右上角新建</p>
     </div>
+
     <template v-else>
+      <div v-if="kind === 'local'" class="dropzone" :class="{ drag: dragging }">
+        <label class="drop-inner">
+          <Icon name="folder" :size="26" />
+          <div>
+            <b>点击选择或拖入手机 / 电脑本地音乐</b>
+            <p>支持 MP3 / FLAC / WAV / M4A / OGG（可同时选择同名 .lrc 双语歌词文件，自动读取内嵌封面与标签）</p>
+          </div>
+          <input type="file" multiple accept="audio/*,.mp3,.flac,.wav,.m4a,.ogg,.aac,.opus,.lrc" hidden @change="handleFiles(($event.target as HTMLInputElement).files)" />
+        </label>
+      </div>
+
       <div v-if="list.length" class="actions">
         <button class="btn" @click="player.playList(list, 0, { shuffle: false })"><Icon name="play" :size="18" />播放</button>
         <button class="btn" @click="player.playList(list, 0, { shuffle: true })"><Icon name="shuffle" :size="18" />随机播放</button>
+        <button
+          v-if="hasOnlineTracks && kind !== 'offline'"
+          class="btn"
+          :class="{ done: !onlineUncachedCount && !batchStep }"
+          @click="toggleBatchDownload"
+        >
+          <Icon :name="batchStep ? 'close' : onlineUncachedCount ? 'download' : 'downloaded'" :size="18" />
+          <span v-if="batchStep">正在缓存 {{ batchStep.cur }}/{{ batchStep.total }} · 取消</span>
+          <span v-else-if="onlineUncachedCount">离线缓存全部 ({{ onlineUncachedCount }})</span>
+          <span v-else>已全部离线</span>
+        </button>
       </div>
+
       <TrackRow v-for="(t, i) in list" :key="t.id" :track="t" :list="list" :index="i" :playlist-id="playlist?.id" />
-      <p v-if="!list.length" class="empty">这里还空空如也</p>
+      <p v-if="!list.length" class="empty">
+        {{ kind === 'offline' ? '还没有离线缓存的歌曲，可在歌单或单曲菜单中点击「离线缓存」' : kind === 'local' ? '还没有导入本机音乐' : '这里还空空如也' }}
+      </p>
       <button v-if="kind === 'new' && list.length" class="btn wide" @click="lib.dismissNew()">全部标记为已读</button>
     </template>
   </div>
 </template>
 
 <style scoped>
-.topbar { display: flex; justify-content: space-between; align-items: center; }
-.accent, .link { color: var(--accent); font-size: 17px; }
+.topbar { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.top-actions { display: flex; align-items: center; gap: 14px; }
+.accent, .link { color: var(--accent); font-size: 16px; cursor: pointer; }
+.import-link { display: inline-flex; align-items: center; gap: 4px; font-weight: 500; }
 .h1 { font-size: 34px; margin: 4px 0 16px; }
-.actions { display: flex; gap: 12px; margin-bottom: 12px; } .actions .btn { flex: 1; }
-.empty { text-align: center; color: var(--label-2); padding: 40px 0; grid-column: 1/-1; }
+.actions { display: flex; gap: 10px; margin-bottom: 14px; flex-wrap: wrap; }
+.actions .btn { flex: 1; min-width: 120px; white-space: nowrap; }
+.actions .btn.done { color: var(--label-2); }
+.artist-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 20px 14px; }
+.artist-card { text-align: center; text-decoration: none; }
+.artist-av { border-radius: 50% !important; width: 86%; margin: 0 auto 6px; }
+.dropzone {
+  border: 1.5px dashed var(--sep);
+  border-radius: 14px;
+  padding: 14px 16px;
+  margin-bottom: 16px;
+  background: var(--fill);
+  transition: border-color .2s, background .2s;
+}
+.dropzone.drag { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.drop-inner { display: flex; align-items: center; gap: 14px; cursor: pointer; color: var(--accent); }
+.drop-inner b { display: block; color: var(--label); font-size: 15px; }
+.drop-inner p { margin: 4px 0 0; color: var(--label-2); font-size: 12px; line-height: 1.45; }
+.empty { text-align: center; color: var(--label-2); padding: 40px 0; grid-column: 1/-1; font-size: 15px; }
 .wide { width: 100%; margin-top: 16px; }
 </style>

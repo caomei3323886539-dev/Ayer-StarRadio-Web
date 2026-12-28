@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia'
 import { computed, ref, watch } from 'vue'
 import { loadCatalog, type Track } from '../lib/catalog'
+import * as off from '../lib/offline'
 
 export interface Playlist {
   id: string
@@ -37,26 +38,88 @@ export const useLibrary = defineStore('library', () => {
     )
   }, { deep: true })
 
-  const byId = computed(() => new Map(tracks.value.map((t) => [t.id, t])))
+  const localTracks = ref<Track[]>([])
+  const offlineIds = ref<string[]>([])
+  const progress = ref<Record<string, number>>({})
+  const allTracks = computed(() => [...tracks.value, ...localTracks.value])
+  const byId = computed(() => new Map(allTracks.value.map((t) => [t.id, t])))
   const get = (id: string) => byId.value.get(id)
   const pick = (ids: string[]) => ids.map(get).filter(Boolean) as Track[]
 
   const albums = computed(() => {
     const m = new Map<string, { name: string; artist: string; cover: string | null; tracks: Track[] }>()
-    for (const t of tracks.value) {
+    for (const t of allTracks.value) {
       const k = t.album || t.title
       if (!m.has(k)) m.set(k, { name: k, artist: t.artist, cover: t.coverUrl, tracks: [] })
-      m.get(k)!.tracks.push(t)
+      const a = m.get(k)!
+      a.tracks.push(t)
+      if (!a.cover) a.cover = t.coverUrl
     }
     return [...m.values()]
   })
-  const artists = computed(() => [...new Set(tracks.value.map((t) => t.artist))])
+  const artists = computed(() => {
+    const m = new Map<string, { name: string; cover: string | null; tracks: Track[] }>()
+    for (const t of allTracks.value) {
+      if (!m.has(t.artist)) m.set(t.artist, { name: t.artist, cover: t.coverUrl, tracks: [] })
+      m.get(t.artist)!.tracks.push(t)
+    }
+    return [...m.values()]
+  })
+
+  // ---- 离线缓存 ----
+  const isOffline = (id: string) => id.startsWith('local:') || offlineIds.value.includes(id)
+  async function syncOffline() { offlineIds.value = await off.cachedIds(tracks.value) }
+  async function download(t: Track, signal?: AbortSignal) {
+    if (isOffline(t.id) || progress.value[t.id] != null) return
+    progress.value[t.id] = 0
+    try {
+      await off.cacheTrack(t, (p) => (progress.value[t.id] = p), signal)
+      offlineIds.value.push(t.id)
+    } finally {
+      delete progress.value[t.id]
+    }
+  }
+  async function downloadAll(list: Track[], onStep?: (i: number, n: number) => void, signal?: AbortSignal) {
+    const todo = list.filter((t) => !isOffline(t.id))
+    for (let i = 0; i < todo.length; i++) {
+      if (signal?.aborted) break
+      onStep?.(i + 1, todo.length)
+      try { await download(todo[i], signal) } catch { if (signal?.aborted) break }
+    }
+    return todo.length
+  }
+  async function removeDownload(t: Track) {
+    await off.removeCached(t)
+    offlineIds.value = offlineIds.value.filter((x) => x !== t.id)
+  }
+  async function clearDownloads() { await off.clearCache(); offlineIds.value = [] }
+
+  // ---- 本机音乐 ----
+  async function importLocal(files: File[]) {
+    const added = await off.importLocalFiles(files)
+    localTracks.value = [...localTracks.value, ...added]
+    return added.length
+  }
+  async function removeLocal(id: string) {
+    await off.removeLocal(id)
+    localTracks.value = localTracks.value.filter((t) => t.id !== id)
+  }
 
   async function refresh() {
     loading.value = true
     error.value = null
+    off.loadLocalTracks().then((l) => (localTracks.value = l)).catch(() => {})
     try {
-      tracks.value = await loadCatalog()
+      try {
+        tracks.value = await loadCatalog()
+        localStorage.setItem(KEY + ':catalog', JSON.stringify(tracks.value))
+      } catch (e) {
+        // 断网：使用上次的曲库快照，配合离线缓存播放
+        const snap = localStorage.getItem(KEY + ':catalog')
+        if (!snap) throw e
+        tracks.value = JSON.parse(snap)
+      }
+      syncOffline()
       const ids = tracks.value.map((t) => t.id)
       if (knownIds.value === null) knownIds.value = ids
       else newIds.value = ids.filter((id) => !knownIds.value!.includes(id))
@@ -124,6 +187,7 @@ export const useLibrary = defineStore('library', () => {
   }
 
   return {
+    localTracks, allTracks, offlineIds, progress, isOffline, download, downloadAll, removeDownload, clearDownloads, importLocal, removeLocal,
     tracks, loading, error, favorites, playlists, recents, newIds, albums, artists,
     get, pick, refresh, dismissNew, isFav, toggleFav, addRecent,
     createPlaylist, addToPlaylist, removeFromPlaylist, renamePlaylist, deletePlaylist, exportJson, importJson,

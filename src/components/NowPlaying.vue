@@ -1,20 +1,27 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
+import { useRouter } from 'vue-router'
 import { usePlayer } from '../stores/player'
 import { useLibrary } from '../stores/library'
 import { useSettings } from '../stores/settings'
 import { fmtTime } from '../lib/lyrics'
+import { PRESETS } from '../lib/effects'
 import { trackMenu } from '../actions'
 import { openSheet, toast } from '../ui'
 import Artwork from './Artwork.vue'
+import VinylTurntable from './VinylTurntable.vue'
+import LyricShareModal from './LyricShareModal.vue'
 import Icon from './Icon.vue'
 
+const router = useRouter()
 const p = usePlayer()
 const lib = useLibrary()
 const settings = useSettings()
 const panel = ref<'art' | 'lyrics' | 'queue'>('art')
 const lyricBox = ref<HTMLElement>()
 const scrubbing = ref<number | null>(null)
+const shareModalOpen = ref(false)
+const shareStartIdx = ref(0)
 
 const shown = computed(() => scrubbing.value ?? p.time)
 const activeLine = computed(() => {
@@ -40,15 +47,53 @@ function ts(e: TouchEvent) { y0 = e.touches[0].clientY }
 function tm(e: TouchEvent) { const d = e.touches[0].clientY - y0; if (d > 0 && panel.value === 'art') dragY.value = d }
 function te() { if (dragY.value > 120) p.expanded = false; dragY.value = 0 }
 
-function speedSheet() {
-  openSheet({ title: '播放倍速', actions: [0.75, 1, 1.25, 1.5, 2].map((r) => ({ label: `${r}x${p.rate === r ? '  ✓' : ''}`, run: () => (p.rate = r) })) })
+function fxAndSpeedSheet() {
+  openSheet({
+    title: '音效与倍速',
+    actions: [
+      ...PRESETS.map((pr) => ({
+        label: `音效 · ${pr.name}${p.preset === pr.id ? '  ✓' : ''}`,
+        icon: 'sliders',
+        run: () => { p.preset = pr.id; toast(`音效：${pr.name}`) },
+      })),
+      ...[0.75, 1, 1.25, 1.5, 2].map((r) => ({
+        label: `倍速 · ${r}x${p.rate === r ? '  ✓' : ''}`,
+        run: () => { p.rate = r; toast(`倍速：${r}x`) },
+      })),
+    ],
+  })
 }
 function sleepSheet() {
   const opts: [string, number | null][] = [['15 分钟', 15], ['30 分钟', 30], ['60 分钟', 60], ['播完当前歌曲', -1], ['关闭定时', null]]
   openSheet({ title: '睡眠定时', actions: opts.map(([l, m]) => ({ label: l, run: () => { p.setSleep(m); toast(m ? `已设置：${l}` : '已关闭定时') } })) })
 }
+function openLyricShare(idx?: number) {
+  if (!p.lyrics.length) return toast('当前歌曲暂无歌词可分享')
+  shareStartIdx.value = idx != null ? idx : Math.max(0, activeLine.value)
+  shareModalOpen.value = true
+}
+function cycleLyricSize() {
+  const order: ('s' | 'm' | 'l')[] = ['s', 'm', 'l']
+  const names = { s: '小', m: '标准', l: '大' }
+  settings.lyricSize = order[(order.indexOf(settings.lyricSize) + 1) % order.length]
+  toast(`歌词字号：${names[settings.lyricSize]}`)
+}
+function goArtist(name: string) {
+  p.expanded = false
+  router.push({ name: 'artist', params: { name } })
+}
+
+// 歌词长按触发分享卡片
+let pressTimer: number | undefined
+function onLineTouchStart(i: number) {
+  clearTimeout(pressTimer)
+  pressTimer = window.setTimeout(() => openLyricShare(i), 520)
+}
+function onLineTouchEnd() { clearTimeout(pressTimer) }
+
 watch(() => p.expanded, (v) => document.documentElement.style.overflow = v ? 'hidden' : '')
 const lyricFont = computed(() => ({ s: '22px', m: '28px', l: '34px' })[settings.lyricSize])
+const currentPresetName = computed(() => PRESETS.find((x) => x.id === p.preset)?.name ?? '原声')
 </script>
 
 <template>
@@ -56,29 +101,63 @@ const lyricFont = computed(() => ({ s: '22px', m: '28px', l: '34px' })[settings.
     <div v-if="p.expanded && p.current" class="np" :style="{ transform: dragY ? `translateY(${dragY}px)` : undefined }" @touchstart="ts" @touchmove="tm" @touchend="te">
       <div class="np-bg" :style="{ backgroundImage: p.current.coverUrl ? `url(${p.current.coverUrl})` : undefined }" />
       <div class="np-inner">
-        <button class="grabber" aria-label="收起" @click="p.expanded = false"><span /></button>
+        <div class="np-top">
+          <button class="grabber" aria-label="收起" @click="p.expanded = false"><span /></button>
+          <div v-if="panel === 'art'" class="view-switch">
+            <button :class="{ on: !p.vinyl }" @click="p.vinyl = false">封面</button>
+            <button :class="{ on: p.vinyl }" @click="p.vinyl = true">黑胶</button>
+          </div>
+        </div>
 
         <div class="stage" :class="panel">
           <template v-if="panel === 'art'">
-            <Artwork :src="p.current.coverUrl" class="big-art" :class="{ paused: !p.playing }" :radius="10" />
+            <VinylTurntable v-if="p.vinyl" :cover-url="p.current.coverUrl" :playing="p.playing" />
+            <Artwork v-else :src="p.current.coverUrl" class="big-art" :class="{ paused: !p.playing }" :radius="12" />
           </template>
           <template v-else>
             <div class="compact">
-              <Artwork :src="p.current.coverUrl" style="width: 64px" :radius="6" />
-              <div class="cm"><div class="ct">{{ p.current.title }}</div><div class="ca">{{ p.current.artist }}</div></div>
-              <button class="icon-btn" @click="lib.toggleFav(p.current.id)"><Icon :name="lib.isFav(p.current.id) ? 'heartFill' : 'heart'" /></button>
+              <Artwork :src="p.current.coverUrl" style="width: 56px" :radius="6" />
+              <div class="cm">
+                <div class="ct">{{ p.current.title }}</div>
+                <button class="ca link-artist" @click="goArtist(p.current.artist)">{{ p.current.artist }}</button>
+              </div>
+              <template v-if="panel === 'lyrics'">
+                <button class="pill" title="切换歌词字号" @click="cycleLyricSize">Aa</button>
+                <button v-if="p.lyrics.length" class="pill" aria-label="歌词分享卡片" title="生成歌词分享卡片" @click="openLyricShare()">
+                  <Icon name="card" :size="18" />
+                </button>
+              </template>
+              <button class="icon-btn" style="color:#fff" @click="lib.toggleFav(p.current.id)">
+                <Icon :name="lib.isFav(p.current.id) ? 'heartFill' : 'heart'" />
+              </button>
             </div>
+
             <div v-if="panel === 'lyrics'" ref="lyricBox" class="lyrics" :style="{ fontSize: lyricFont }">
               <p v-if="!p.lyrics.length" class="nolyric">暂无歌词，请欣赏音乐</p>
-              <div v-for="(l, i) in p.lyrics" :key="i" class="line" :class="{ on: i === activeLine, past: i < activeLine }" @click="p.seek(l.time)">
-                <div>{{ l.text }}</div><div v-if="l.tr" class="tr">{{ l.tr }}</div>
+              <div
+                v-for="(l, i) in p.lyrics"
+                :key="i"
+                class="line"
+                :class="{ on: i === activeLine, past: i < activeLine }"
+                @click="p.seek(l.time)"
+                @contextmenu.prevent="openLyricShare(i)"
+                @touchstart.passive="onLineTouchStart(i)"
+                @touchend="onLineTouchEnd"
+                @touchmove="onLineTouchEnd"
+              >
+                <div>{{ l.text }}</div>
+                <div v-if="l.tr" class="tr">{{ l.tr }}</div>
               </div>
               <div style="height: 40%" />
             </div>
+
             <div v-else class="queue">
-              <div class="qhead"><b>待播清单</b>
-                <span><button class="pill" :class="{ on: p.shuffle }" @click="p.toggleShuffle()"><Icon name="shuffle" :size="18" /></button>
-                <button class="pill" :class="{ on: p.repeat !== 'off' }" @click="p.cycleRepeat()"><Icon name="repeat" :size="18" /><sup v-if="p.repeat === 'one'">1</sup></button></span>
+              <div class="qhead">
+                <b>待播清单</b>
+                <span>
+                  <button class="pill" :class="{ on: p.shuffle }" aria-label="随机播放" @click="p.toggleShuffle()"><Icon name="shuffle" :size="18" /></button>
+                  <button class="pill" :class="{ on: p.repeat !== 'off' }" aria-label="循环模式" @click="p.cycleRepeat()"><Icon name="repeat" :size="18" /><sup v-if="p.repeat === 'one'">1</sup></button>
+                </span>
               </div>
               <div v-for="(t, i) in p.upNext" :key="t.id + i" class="qrow" @click="p.jumpTo(t)">
                 <Artwork :src="t.coverUrl" style="width: 40px" :radius="4" />
@@ -90,14 +169,24 @@ const lyricFont = computed(() => ({ s: '22px', m: '28px', l: '34px' })[settings.
         </div>
 
         <div v-if="panel === 'art'" class="info">
-          <div class="cm"><div class="title">{{ p.current.title }}</div><div class="artist">{{ p.current.artist }}</div></div>
-          <button class="circle" @click="lib.toggleFav(p.current.id)"><Icon :name="lib.isFav(p.current.id) ? 'heartFill' : 'heart'" :size="20" /></button>
-          <button class="circle" @click="trackMenu(p.current)"><Icon name="more" :size="20" /></button>
+          <div class="cm">
+            <div class="title">
+              {{ p.current.title }}
+              <span v-if="lib.isOffline(p.current.id)" class="offline-tag" title="已离线缓存">离线</span>
+            </div>
+            <button class="artist link-artist" @click="goArtist(p.current.artist)">{{ p.current.artist }}</button>
+          </div>
+          <button class="circle" aria-label="喜爱" @click="lib.toggleFav(p.current.id)"><Icon :name="lib.isFav(p.current.id) ? 'heartFill' : 'heart'" :size="19" /></button>
+          <button class="circle" aria-label="更多操作" @click="trackMenu(p.current)"><Icon name="more" :size="19" /></button>
         </div>
 
         <div class="scrub">
           <input type="range" min="0" :max="p.duration || 0" step="0.1" :value="shown" :style="{ '--pct': (p.duration ? (shown / p.duration) * 100 : 0) + '%' }" @input="onScrub" @change="endScrub" />
-          <div class="times"><span>{{ fmtTime(shown) }}</span><span>-{{ fmtTime(p.duration - shown) }}</span></div>
+          <div class="times">
+            <span>{{ fmtTime(shown) }}</span>
+            <span v-if="p.preset !== 'standard'" class="fx-badge">{{ currentPresetName }}</span>
+            <span>-{{ fmtTime(p.duration - shown) }}</span>
+          </div>
         </div>
 
         <div class="controls">
@@ -114,32 +203,49 @@ const lyricFont = computed(() => ({ s: '22px', m: '28px', l: '34px' })[settings.
 
         <div class="bottom">
           <button class="icon-btn" :class="{ on: panel === 'lyrics' }" aria-label="歌词" @click="panel = panel === 'lyrics' ? 'art' : 'lyrics'"><Icon name="lyrics" /></button>
-          <button class="icon-btn txt" @click="speedSheet">{{ p.rate }}x</button>
+          <button class="icon-btn" :class="{ on: p.vinyl && panel === 'art' }" aria-label="封面/黑胶切换" @click="panel = 'art'; p.vinyl = !p.vinyl"><Icon name="vinyl" /></button>
+          <button class="icon-btn txt" :class="{ on: p.preset !== 'standard' || p.rate !== 1 }" aria-label="音效与倍速" @click="fxAndSpeedSheet">
+            <Icon name="sliders" :size="18" /><span>{{ p.rate }}x</span>
+          </button>
           <button class="icon-btn" :class="{ on: p.sleepAt || p.sleepEndOfTrack }" aria-label="睡眠定时" @click="sleepSheet"><Icon name="moon" /></button>
           <button class="icon-btn" :class="{ on: panel === 'queue' }" aria-label="队列" @click="panel = panel === 'queue' ? 'art' : 'queue'"><Icon name="queue" /></button>
         </div>
       </div>
+
+      <LyricShareModal
+        v-if="shareModalOpen && p.current"
+        :track="p.current"
+        :lines="p.lyrics"
+        :initial-index="shareStartIdx"
+        @close="shareModalOpen = false"
+      />
     </div>
   </Transition>
 </template>
 
 <style scoped>
-.np { position: fixed; inset: 0; z-index: 60; color: #fff; overflow: hidden; background: #222; }
-.np-bg { position: absolute; inset: -20%; background-size: cover; background-position: center; filter: blur(60px) saturate(1.6) brightness(.75); transform: scale(1.2); animation: drift 30s ease-in-out infinite alternate; }
-.np-bg::after { content: ''; position: absolute; inset: 0; background: #0004; }
+.np { position: fixed; inset: 0; z-index: 60; color: #fff; overflow: hidden; background: #1c1e26; }
+.np-bg { position: absolute; inset: -20%; background-size: cover; background-position: center; filter: blur(60px) saturate(1.6) brightness(.72); transform: scale(1.2); animation: drift 30s ease-in-out infinite alternate; }
+.np-bg::after { content: ''; position: absolute; inset: 0; background: rgba(0,0,0,.28); }
 @keyframes drift { to { transform: scale(1.4) rotate(8deg); } }
-.np-inner { position: relative; height: 100%; max-width: 520px; margin: 0 auto; display: flex; flex-direction: column; padding: calc(env(safe-area-inset-top) + 6px) 28px calc(env(safe-area-inset-bottom) + 16px); }
-.grabber { align-self: center; padding: 8px 30px; } .grabber span { display: block; width: 38px; height: 5px; border-radius: 3px; background: #fff7; }
+.np-inner { position: relative; height: 100%; max-width: 540px; margin: 0 auto; display: flex; flex-direction: column; padding: calc(env(safe-area-inset-top) + 6px) 28px calc(env(safe-area-inset-bottom) + 16px); }
+.np-top { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.grabber { padding: 8px 30px; } .grabber span { display: block; width: 38px; height: 5px; border-radius: 3px; background: #fff7; }
+.view-switch { display: inline-flex; background: rgba(255,255,255,.14); border-radius: 999px; padding: 2px; backdrop-filter: blur(12px); }
+.view-switch button { padding: 4px 14px; border-radius: 999px; font-size: 12px; font-weight: 600; color: rgba(255,255,255,.75); transition: background .2s, color .2s; }
+.view-switch button.on { background: rgba(255,255,255,.92); color: #111; }
 .stage { flex: 1; min-height: 0; display: flex; flex-direction: column; justify-content: center; }
-.big-art { width: 100%; max-width: 380px; margin: 0 auto; box-shadow: 0 20px 50px #0007; transition: transform .45s cubic-bezier(.3,1.4,.5,1); }
+.big-art { width: 100%; max-width: 370px; margin: 0 auto; box-shadow: 0 20px 50px #0007; transition: transform .45s cubic-bezier(.3,1.4,.5,1); }
 .big-art.paused { transform: scale(.82); box-shadow: 0 8px 24px #0005; }
 .stage.lyrics, .stage.queue { justify-content: flex-start; }
-.compact { display: flex; align-items: center; gap: 12px; padding: 12px 0; }
+.compact { display: flex; align-items: center; gap: 10px; padding: 10px 0; }
 .cm { flex: 1; min-width: 0; }
 .ct, .ca, .title, .artist { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ct { font-weight: 600; color: #fff; } .ca { color: #fffa; font-size: 14px; }
+.link-artist { display: block; max-width: 100%; text-align: left; }
+.link-artist:hover { text-decoration: underline; }
 .lyrics { flex: 1; overflow-y: auto; font-weight: 700; line-height: 1.25; padding-top: 20px; mask-image: linear-gradient(transparent, #000 8%, #000 80%, transparent); scrollbar-width: none; }
-.line { padding: 10px 0; color: #fff5; transition: color .3s, transform .3s; transform-origin: left; cursor: pointer; filter: blur(.6px); }
+.line { padding: 10px 0; color: #fff5; transition: color .3s, transform .3s; transform-origin: left; cursor: pointer; filter: blur(.5px); }
 .line.on { color: #fff; filter: none; }
 .line.past { color: #fff4; }
 .tr { font-size: .62em; margin-top: 4px; font-weight: 600; }
@@ -147,25 +253,29 @@ const lyricFont = computed(() => ({ s: '22px', m: '28px', l: '34px' })[settings.
 .queue { flex: 1; overflow-y: auto; scrollbar-width: none; }
 .qhead { display: flex; justify-content: space-between; align-items: center; margin: 8px 0; }
 .qrow { display: flex; align-items: center; gap: 12px; padding: 8px 0; cursor: pointer; }
-.pill { padding: 6px 12px; border-radius: 8px; background: #fff2; color: #fff; margin-left: 6px; position: relative; }
+.pill { padding: 6px 10px; border-radius: 8px; background: #fff2; color: #fff; font-size: 13px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; position: relative; }
+.pill + .pill { margin-left: 6px; }
 .pill.on { background: #fffd; color: #000; }
 .pill sup { position: absolute; font-size: 9px; right: 4px; top: 2px; }
-.info { display: flex; align-items: center; gap: 10px; margin-top: 24px; }
-.title { font-size: 21px; font-weight: 700; } .artist { font-size: 19px; color: #fffa; }
-.circle { width: 30px; height: 30px; border-radius: 50%; background: #fff3; color: #fff; display: grid; place-items: center; }
-.scrub { margin-top: 18px; }
-.times { display: flex; justify-content: space-between; font-size: 12px; color: #fff9; margin-top: 4px; font-variant-numeric: tabular-nums; }
+.info { display: flex; align-items: center; gap: 10px; margin-top: 18px; }
+.title { font-size: 21px; font-weight: 700; display: flex; align-items: center; gap: 8px; }
+.offline-tag { font-size: 10px; padding: 2px 6px; border-radius: 5px; background: rgba(255,255,255,.22); font-weight: 600; flex: none; }
+.artist { font-size: 18px; color: #fffa; }
+.circle { width: 32px; height: 32px; border-radius: 50%; background: #fff3; color: #fff; display: grid; place-items: center; flex: none; }
+.scrub { margin-top: 16px; }
+.times { display: flex; justify-content: space-between; align-items: center; font-size: 12px; color: #fff9; margin-top: 4px; font-variant-numeric: tabular-nums; }
+.fx-badge { font-size: 11px; padding: 1px 8px; border-radius: 6px; background: rgba(255,255,255,.18); color: #fffd; }
 input[type=range] { -webkit-appearance: none; appearance: none; width: 100%; height: 7px; border-radius: 4px; background: linear-gradient(90deg, #fffd var(--pct), #fff4 var(--pct)); transition: height .2s; }
 input[type=range]:active { height: 11px; }
 input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 0; height: 0; }
 input[type=range]::-moz-range-thumb { width: 0; height: 0; border: 0; }
-.controls { display: flex; justify-content: space-around; align-items: center; margin: 18px 0; color: #fff; }
+.controls { display: flex; justify-content: space-around; align-items: center; margin: 16px 0; color: #fff; }
 .controls .icon-btn { color: #fff; }
 .volume { display: flex; gap: 10px; align-items: center; color: #fffa; }
-.bottom { display: flex; justify-content: space-around; margin-top: 22px; }
-.bottom .icon-btn { color: #fffa; border-radius: 8px; padding: 6px 10px; }
+.bottom { display: flex; justify-content: space-between; align-items: center; margin-top: 20px; }
+.bottom .icon-btn { color: #fffa; border-radius: 8px; padding: 6px 10px; display: inline-flex; align-items: center; gap: 4px; }
 .bottom .on { background: #fff3; color: #fff; }
-.txt { font-weight: 700; font-size: 15px; }
+.txt { font-weight: 700; font-size: 13px; }
 .np-enter-active, .np-leave-active { transition: transform .45s cubic-bezier(.2,.9,.25,1); }
 .np-enter-from, .np-leave-to { transform: translateY(100%); }
 </style>
