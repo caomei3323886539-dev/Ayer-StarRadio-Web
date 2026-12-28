@@ -1,0 +1,41 @@
+import type { Track } from './lib/catalog'
+import { useLibrary } from './stores/library'
+import { usePlayer } from './stores/player'
+import { openSheet, toast } from './ui'
+import router from './router'
+
+/** 单曲长按/更多菜单 */
+export function trackMenu(t: Track, opts: { playlistId?: string } = {}) {
+  const lib = useLibrary()
+  const player = usePlayer()
+  const actions = [
+    { label: '下一首播放', icon: 'queue', run: () => { player.playNext(t); toast('将在下一首播放') } },
+    { label: '添加到播放队列', icon: 'list', run: () => { player.addToQueue(t); toast('已添加到队列') } },
+    { label: lib.isFav(t.id) ? '取消喜爱' : '喜爱', icon: 'heart', run: () => lib.toggleFav(t.id) },
+    { label: '添加到歌单…', icon: 'plus', run: () => playlistPicker(t) },
+    { label: '前往专辑', icon: 'note', run: () => { player.expanded = false; router.push({ name: 'album', params: { name: t.album || t.title } }) } },
+    { label: '分享歌曲', icon: 'share', run: () => share(t) },
+  ]
+  if (opts.playlistId) actions.push({ label: '从歌单中移除', icon: 'trash', danger: true, run: () => lib.removeFromPlaylist(opts.playlistId!, t.id) } as never)
+  openSheet({ track: t, actions })
+}
+
+export function playlistPicker(t: Track) {
+  const lib = useLibrary()
+  openSheet({
+    title: '添加到歌单',
+    actions: [
+      { label: '新建歌单…', icon: 'plus', run: () => { const n = prompt('歌单名称'); if (n) { lib.createPlaylist(n, [t.id]); toast('已创建并添加') } } },
+      ...lib.playlists.map((p) => ({ label: p.name, icon: 'list', run: () => { lib.addToPlaylist(p.id, t.id); toast(`已添加到「${p.name}」`) } })),
+    ],
+  })
+}
+
+async function share(t: Track) {
+  const text = `${t.title} - ${t.artist} · 星音电台`
+  const url = location.href.split('#')[0]
+  try {
+    if (navigator.share) await navigator.share({ title: t.title, text, url })
+    else { await navigator.clipboard.writeText(`${text} ${url}`); toast('链接已复制') }
+  } catch { /* 用户取消 */ }
+}

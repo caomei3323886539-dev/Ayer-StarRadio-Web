@@ -1,0 +1,131 @@
+import { defineStore } from 'pinia'
+import { computed, ref, watch } from 'vue'
+import { loadCatalog, type Track } from '../lib/catalog'
+
+export interface Playlist {
+  id: string
+  name: string
+  trackIds: string[]
+  createdAt: number
+}
+
+const KEY = 'ayer-starradio-web:library'
+
+function load() {
+  try {
+    return JSON.parse(localStorage.getItem(KEY) || '{}')
+  } catch {
+    return {}
+  }
+}
+
+export const useLibrary = defineStore('library', () => {
+  const saved = load()
+  const tracks = ref<Track[]>([])
+  const loading = ref(false)
+  const error = ref<string | null>(null)
+  const favorites = ref<string[]>(saved.favorites ?? [])
+  const playlists = ref<Playlist[]>(saved.playlists ?? [])
+  const recents = ref<string[]>(saved.recents ?? [])
+  const knownIds = ref<string[] | null>(saved.knownIds ?? null)
+  const newIds = ref<string[]>([])
+
+  watch([favorites, playlists, recents, knownIds], () => {
+    localStorage.setItem(
+      KEY,
+      JSON.stringify({ favorites: favorites.value, playlists: playlists.value, recents: recents.value, knownIds: knownIds.value }),
+    )
+  }, { deep: true })
+
+  const byId = computed(() => new Map(tracks.value.map((t) => [t.id, t])))
+  const get = (id: string) => byId.value.get(id)
+  const pick = (ids: string[]) => ids.map(get).filter(Boolean) as Track[]
+
+  const albums = computed(() => {
+    const m = new Map<string, { name: string; artist: string; cover: string | null; tracks: Track[] }>()
+    for (const t of tracks.value) {
+      const k = t.album || t.title
+      if (!m.has(k)) m.set(k, { name: k, artist: t.artist, cover: t.coverUrl, tracks: [] })
+      m.get(k)!.tracks.push(t)
+    }
+    return [...m.values()]
+  })
+  const artists = computed(() => [...new Set(tracks.value.map((t) => t.artist))])
+
+  async function refresh() {
+    loading.value = true
+    error.value = null
+    try {
+      tracks.value = await loadCatalog()
+      const ids = tracks.value.map((t) => t.id)
+      if (knownIds.value === null) knownIds.value = ids
+      else newIds.value = ids.filter((id) => !knownIds.value!.includes(id))
+    } catch (e) {
+      error.value = (e as Error).message || '网络异常'
+    } finally {
+      loading.value = false
+    }
+  }
+  function dismissNew() {
+    knownIds.value = tracks.value.map((t) => t.id)
+    newIds.value = []
+  }
+
+  const isFav = (id: string) => favorites.value.includes(id)
+  function toggleFav(id: string) {
+    favorites.value = isFav(id) ? favorites.value.filter((x) => x !== id) : [id, ...favorites.value]
+  }
+  function addRecent(id: string) {
+    recents.value = [id, ...recents.value.filter((x) => x !== id)].slice(0, 50)
+  }
+
+  function createPlaylist(name: string, trackIds: string[] = []) {
+    const p = { id: crypto.randomUUID(), name: name.trim() || '新歌单', trackIds, createdAt: Date.now() }
+    playlists.value.unshift(p)
+    return p
+  }
+  function addToPlaylist(pid: string, tid: string) {
+    const p = playlists.value.find((x) => x.id === pid)
+    if (p && !p.trackIds.includes(tid)) p.trackIds.push(tid)
+  }
+  function removeFromPlaylist(pid: string, tid: string) {
+    const p = playlists.value.find((x) => x.id === pid)
+    if (p) p.trackIds = p.trackIds.filter((x) => x !== tid)
+  }
+  function renamePlaylist(pid: string, name: string) {
+    const p = playlists.value.find((x) => x.id === pid)
+    if (p && name.trim()) p.name = name.trim()
+  }
+  function deletePlaylist(pid: string) {
+    playlists.value = playlists.value.filter((x) => x.id !== pid)
+  }
+
+  /** 导出/导入：与 Android 端 JSON 备份兼容（favorites / playlists / recents） */
+  function exportJson() {
+    return JSON.stringify(
+      { app: 'ayer-starradio', version: 1, exportedAt: new Date().toISOString(), favorites: favorites.value, playlists: playlists.value, recents: recents.value },
+      null,
+      2,
+    )
+  }
+  function importJson(text: string) {
+    const d = JSON.parse(text)
+    const uniq = (a: string[]) => [...new Set(a)]
+    if (Array.isArray(d.favorites)) favorites.value = uniq([...favorites.value, ...d.favorites.map(String)])
+    if (Array.isArray(d.recents)) recents.value = uniq([...recents.value, ...d.recents.map(String)]).slice(0, 50)
+    if (Array.isArray(d.playlists)) {
+      for (const p of d.playlists) {
+        const ids: string[] = (p.trackIds ?? p.track_ids ?? p.tracks ?? []).map((x: unknown) => (typeof x === 'string' ? x : (x as { id: string })?.id)).filter(Boolean)
+        const exist = playlists.value.find((x) => x.id === p.id || x.name === p.name)
+        if (exist) exist.trackIds = uniq([...exist.trackIds, ...ids])
+        else playlists.value.push({ id: p.id || crypto.randomUUID(), name: p.name || '导入歌单', trackIds: ids, createdAt: p.createdAt || Date.now() })
+      }
+    }
+  }
+
+  return {
+    tracks, loading, error, favorites, playlists, recents, newIds, albums, artists,
+    get, pick, refresh, dismissNew, isFav, toggleFav, addRecent,
+    createPlaylist, addToPlaylist, removeFromPlaylist, renamePlaylist, deletePlaylist, exportJson, importJson,
+  }
+})
