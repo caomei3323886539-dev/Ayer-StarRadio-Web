@@ -47,6 +47,7 @@ function sleepSheet() {
   const opts: [string, number | null][] = [['15 分钟', 15], ['30 分钟', 30], ['60 分钟', 60], ['播完当前歌曲', -1], ['关闭定时', null]]
   openSheet({ title: '睡眠定时', actions: opts.map(([l, m]) => ({ label: l, run: () => { p.setSleep(m); toast(m ? `已设置：${l}` : '已关闭定时') } })) })
 }
+watch(() => p.expanded, (v) => document.documentElement.style.overflow = v ? 'hidden' : '')
 const lyricFont = computed(() => ({ s: '22px', m: '28px', l: '34px' })[settings.lyricSize])
 </script>
 
@@ -136,7 +137,7 @@ const lyricFont = computed(() => ({ s: '22px', m: '28px', l: '34px' })[settings.
 .compact { display: flex; align-items: center; gap: 12px; padding: 12px 0; }
 .cm { flex: 1; min-width: 0; }
 .ct, .ca, .title, .artist { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.ct { font-weight: 600; } .ca { color: #fffa; font-size: 14px; }
+.ct { font-weight: 600; color: #fff; } .ca { color: #fffa; font-size: 14px; }
 .lyrics { flex: 1; overflow-y: auto; font-weight: 700; line-height: 1.25; padding-top: 20px; mask-image: linear-gradient(transparent, #000 8%, #000 80%, transparent); scrollbar-width: none; }
 .line { padding: 10px 0; color: #fff5; transition: color .3s, transform .3s; transform-origin: left; cursor: pointer; filter: blur(.6px); }
 .line.on { color: #fff; filter: none; }

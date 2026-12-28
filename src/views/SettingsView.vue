@@ -79,7 +79,7 @@ async function importData(e: Event) {
 .val { color: var(--label-2); }
 .seg { display: flex; background: var(--fill); border-radius: 9px; padding: 2px; margin: 10px 16px; }
 .seg.small { margin: 0; }
-.seg button { flex: 1; padding: 6px 12px; border-radius: 7px; font-size: 14px; color: var(--label); }
+.seg button { flex: 1; white-space: nowrap; padding: 6px 12px; border-radius: 7px; font-size: 14px; color: var(--label); }
 .seg button.on { background: var(--bg-elev); box-shadow: 0 1px 4px #0002; font-weight: 600; }
 .skins { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 12px; }
 .skin { text-align: left; background: var(--bg-elev); border-radius: 12px; padding: 10px; border: 2px solid transparent; }
