@@ -31,6 +31,7 @@ export const ui = reactive({
   sheet: null as null | MenuPayload,
   contextMenu: null as null | ContextMenuPayload,
   rightPanel: readInitialPanel() as RightPanelTab | null,
+  immersiveLyrics: false,
   shortcutsOpen: false,
   toast: '' as string,
 })

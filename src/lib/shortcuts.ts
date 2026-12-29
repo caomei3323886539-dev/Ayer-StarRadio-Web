@@ -10,6 +10,7 @@ export const SHORTCUT_LIST: ShortcutItem[] = [
   { keys: '↑ / ↓', desc: '音量 +5% / -5%' },
   { keys: 'M', desc: '静音 / 恢复音量' },
   { keys: 'L', desc: '切换右侧歌词面板' },
+  { keys: 'I', desc: '切换沉浸式歌词舞台' },
   { keys: 'Q', desc: '切换右侧待播清单' },
   { keys: 'S', desc: '切换随机播放' },
   { keys: 'R', desc: '切换循环模式' },
@@ -27,6 +28,7 @@ export interface ShortcutHandlers {
   volumeBy: (delta: number) => void
   toggleMute: () => void
   toggleLyrics: () => void
+  toggleImmersive?: () => void
   toggleQueue: () => void
   toggleShuffle: () => void
   cycleRepeat: () => void
@@ -118,6 +120,10 @@ export function handleGlobalKeydown(e: KeyboardEvent, h: ShortcutHandlers): bool
     case 'l':
       e.preventDefault()
       h.toggleLyrics()
+      return true
+    case 'i':
+      e.preventDefault()
+      h.toggleImmersive?.()
       return true
     case 'q':
       e.preventDefault()

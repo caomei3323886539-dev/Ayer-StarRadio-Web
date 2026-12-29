@@ -4,10 +4,10 @@ import { useRouter } from 'vue-router'
 import { usePlayer } from '../stores/player'
 import { useLibrary } from '../stores/library'
 import { useSettings } from '../stores/settings'
-import { fmtTime } from '../lib/lyrics'
+import { findActiveLyricIndex, fmtTime, formatLyricDisplay, formatOffset, type LyricDisplayMode } from '../lib/lyrics'
 import { PRESETS } from '../lib/effects'
 import { trackMenu } from '../actions'
-import { openSheet, toast } from '../ui'
+import { openSheet, toast, ui } from '../ui'
 import Artwork from './Artwork.vue'
 import VinylTurntable from './VinylTurntable.vue'
 import LyricShareModal from './LyricShareModal.vue'
@@ -22,13 +22,20 @@ const lyricBox = ref<HTMLElement>()
 const scrubbing = ref<number | null>(null)
 const shareModalOpen = ref(false)
 const shareStartIdx = ref(0)
+const showOffset = ref(false)
 
 const shown = computed(() => scrubbing.value ?? p.time)
-const activeLine = computed(() => {
-  const t = p.time + 0.25 // 视觉提前量，与 Android 端一致
-  let i = -1
-  for (let k = 0; k < p.lyrics.length; k++) { if (p.lyrics[k].time <= t) i = k; else break }
-  return i
+const trackOffset = computed(() => settings.getLyricOffset(p.current?.id))
+const activeLine = computed(() => findActiveLyricIndex(p.lyrics, p.time, trackOffset.value))
+const displayLines = computed(() => p.lyrics.map((l) => formatLyricDisplay(l, settings.lyricMode)))
+const hasTranslation = computed(() => p.lyrics.some((l) => l.tr && l.tr.trim() && l.tr.trim() !== l.text.trim()))
+const npPaletteStyle = computed(() => {
+  const pal = settings.dynamicTheme ? p.coverPalette : null
+  return {
+    '--np-p': pal?.primary ?? 'rgb(28, 36, 56)',
+    '--np-s': pal?.secondary ?? 'rgb(14, 17, 26)',
+    '--np-g': pal?.glow ?? 'rgba(90, 169, 255, 0.3)',
+  }
 })
 watch([activeLine, panel], async () => {
   if (panel.value !== 'lyrics') return
@@ -78,6 +85,15 @@ function cycleLyricSize() {
   settings.lyricSize = order[(order.indexOf(settings.lyricSize) + 1) % order.length]
   toast(`歌词字号：${names[settings.lyricSize]}`)
 }
+function cycleLang() {
+  const next = settings.cycleLyricMode()
+  const labels: Record<LyricDisplayMode, string> = { bilingual: '双语', original: '仅原文', translation: '仅译文' }
+  toast(`歌词模式：${labels[next]}`)
+}
+function openImmersive() {
+  p.expanded = false
+  ui.immersiveLyrics = true
+}
 function goArtist(name: string) {
   p.expanded = false
   router.push({ name: 'artist', params: { name } })
@@ -91,14 +107,15 @@ function onLineTouchStart(i: number) {
 }
 function onLineTouchEnd() { clearTimeout(pressTimer) }
 
-watch(() => p.expanded, (v) => document.documentElement.style.overflow = v ? 'hidden' : '')
+watch(() => p.expanded, (v) => document.documentElement.style.overflow = v || ui.immersiveLyrics ? 'hidden' : '')
 const lyricFont = computed(() => ({ s: '22px', m: '28px', l: '34px' })[settings.lyricSize])
 const currentPresetName = computed(() => PRESETS.find((x) => x.id === p.preset)?.name ?? '原声')
+const langShort = computed(() => ({ bilingual: '双', original: '原', translation: '译' })[settings.lyricMode])
 </script>
 
 <template>
   <Transition name="np">
-    <div v-if="p.expanded && p.current" class="np" role="dialog" aria-modal="true" :aria-label="`正在播放：${p.current.title}`" :style="{ transform: dragY ? `translateY(${dragY}px)` : undefined }" @touchstart="ts" @touchmove="tm" @touchend="te">
+    <div v-if="p.expanded && p.current" class="np" role="dialog" aria-modal="true" :aria-label="`正在播放：${p.current.title}`" :style="[npPaletteStyle, { transform: dragY ? `translateY(${dragY}px)` : undefined }]" @touchstart="ts" @touchmove="tm" @touchend="te">
       <div class="np-bg" :style="{ backgroundImage: p.current.coverUrl ? `url(${p.current.coverUrl})` : undefined }" />
       <div class="np-inner">
         <div class="np-top">
@@ -116,15 +133,22 @@ const currentPresetName = computed(() => PRESETS.find((x) => x.id === p.preset)?
           </template>
           <template v-else>
             <div class="compact">
-              <Artwork :src="p.current.coverUrl" style="width: 56px" :radius="6" />
+              <Artwork :src="p.current.coverUrl" style="width: 52px" :radius="6" />
               <div class="cm">
                 <div class="ct">{{ p.current.title }}</div>
                 <button class="ca link-artist" @click="goArtist(p.current.artist)">{{ p.current.artist }}</button>
               </div>
               <template v-if="panel === 'lyrics'">
+                <button v-if="hasTranslation" class="pill" title="切换双语/原文/译文" @click="cycleLang">{{ langShort }}</button>
+                <button class="pill" :class="{ on: showOffset || trackOffset !== 0 }" title="调节歌词时间偏移" @click="showOffset = !showOffset">
+                  {{ trackOffset === 0 ? '±' : formatOffset(trackOffset) }}
+                </button>
                 <button class="pill" title="切换歌词字号" @click="cycleLyricSize">Aa</button>
                 <button v-if="p.lyrics.length" class="pill" aria-label="歌词分享卡片" title="生成歌词分享卡片" @click="openLyricShare()">
-                  <Icon name="card" :size="18" />
+                  <Icon name="card" :size="17" />
+                </button>
+                <button class="pill" aria-label="沉浸式歌词模式" title="进入沉浸式歌词模式" @click="openImmersive">
+                  <Icon name="expand" :size="16" />
                 </button>
               </template>
               <button class="icon-btn" style="color:#fff" @click="lib.toggleFav(p.current.id)">
@@ -132,21 +156,29 @@ const currentPresetName = computed(() => PRESETS.find((x) => x.id === p.preset)?
               </button>
             </div>
 
+            <div v-if="panel === 'lyrics' && showOffset" class="np-offset">
+              <button @click="settings.adjustLyricOffset(p.current.id, -0.5)">-0.5s</button>
+              <button @click="settings.adjustLyricOffset(p.current.id, -0.1)">-0.1s</button>
+              <button class="val" title="点击归零" @click="settings.resetLyricOffset(p.current.id)">{{ formatOffset(trackOffset) }}</button>
+              <button @click="settings.adjustLyricOffset(p.current.id, 0.1)">+0.1s</button>
+              <button @click="settings.adjustLyricOffset(p.current.id, 0.5)">+0.5s</button>
+            </div>
+
             <div v-if="panel === 'lyrics'" ref="lyricBox" class="lyrics" :style="{ fontSize: lyricFont }">
               <p v-if="!p.lyrics.length" class="nolyric">暂无歌词，请欣赏音乐</p>
               <div
-                v-for="(l, i) in p.lyrics"
+                v-for="(line, i) in displayLines"
                 :key="i"
                 class="line"
                 :class="{ on: i === activeLine, past: i < activeLine }"
-                @click="p.seek(l.time)"
+                @click="p.seek(Math.max(0, p.lyrics[i].time - trackOffset))"
                 @contextmenu.prevent="openLyricShare(i)"
                 @touchstart.passive="onLineTouchStart(i)"
                 @touchend="onLineTouchEnd"
                 @touchmove="onLineTouchEnd"
               >
-                <div>{{ l.text }}</div>
-                <div v-if="l.tr" class="tr">{{ l.tr }}</div>
+                <div>{{ line.primary }}</div>
+                <div v-if="line.secondary" class="tr">{{ line.secondary }}</div>
               </div>
               <div style="height: 40%" />
             </div>
@@ -231,9 +263,12 @@ const currentPresetName = computed(() => PRESETS.find((x) => x.id === p.preset)?
 </template>
 
 <style scoped>
-.np { position: fixed; inset: 0; z-index: 60; color: #fff; overflow: hidden; background: #1c1e26; }
-.np-bg { position: absolute; inset: -20%; background-size: cover; background-position: center; filter: blur(60px) saturate(1.6) brightness(.72); transform: scale(1.2); animation: drift 30s ease-in-out infinite alternate; }
-.np-bg::after { content: ''; position: absolute; inset: 0; background: rgba(0,0,0,.28); }
+.np { position: fixed; inset: 0; z-index: 60; color: #fff; overflow: hidden; background: linear-gradient(155deg, var(--np-p), var(--np-s)); transition: background .9s ease; }
+.np-bg { position: absolute; inset: -20%; background-size: cover; background-position: center; filter: blur(64px) saturate(1.6) brightness(.72); transform: scale(1.2); opacity: .78; animation: drift 30s ease-in-out infinite alternate; }
+.np-bg::after { content: ''; position: absolute; inset: 0; background: radial-gradient(circle at 20% 20%, var(--np-g), transparent 55%), rgba(0, 0, 0, .28); }
+.np-offset { display: flex; align-items: center; justify-content: center; gap: 6px; padding: 4px 0 8px; }
+.np-offset button { padding: 4px 9px; border-radius: 7px; background: rgba(255, 255, 255, .15); color: #fff; font-size: 12px; font-weight: 600; }
+.np-offset button.val { background: rgba(255, 255, 255, .92); color: #111; min-width: 52px; font-variant-numeric: tabular-nums; }
 @keyframes drift { to { transform: scale(1.4) rotate(8deg); } }
 .np-inner { position: relative; height: 100%; max-width: 540px; margin: 0 auto; display: flex; flex-direction: column; padding: calc(env(safe-area-inset-top) + 6px) 28px calc(env(safe-area-inset-bottom) + 16px); }
 .np-top { display: flex; flex-direction: column; align-items: center; gap: 6px; }

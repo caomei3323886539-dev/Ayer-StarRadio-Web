@@ -12,6 +12,7 @@ import RightPanel from './components/RightPanel.vue'
 import TabBar from './components/TabBar.vue'
 import MiniPlayer from './components/MiniPlayer.vue'
 import NowPlaying from './components/NowPlaying.vue'
+import ImmersiveLyrics from './components/ImmersiveLyrics.vue'
 import ActionSheet from './components/ActionSheet.vue'
 import ContextMenu from './components/ContextMenu.vue'
 import ShortcutsModal from './components/ShortcutsModal.vue'
@@ -47,11 +48,16 @@ function onKeyDown(e: KeyboardEvent) {
       }
     },
     toggleLyrics: () => {
-      if (window.innerWidth >= 768) toggleRightPanel('lyrics')
+      if (window.innerWidth >= 768 && window.innerHeight >= 521) toggleRightPanel('lyrics')
       else if (player.current) player.expanded = !player.expanded
     },
+    toggleImmersive: () => {
+      if (!player.current) return toast('请先播放一首歌曲')
+      player.expanded = false
+      ui.immersiveLyrics = !ui.immersiveLyrics
+    },
     toggleQueue: () => {
-      if (window.innerWidth >= 768) toggleRightPanel('queue')
+      if (window.innerWidth >= 768 && window.innerHeight >= 521) toggleRightPanel('queue')
       else if (player.current) player.expanded = !player.expanded
     },
     toggleShuffle: () => {
@@ -70,7 +76,7 @@ function onKeyDown(e: KeyboardEvent) {
     },
     focusSearch: () => {
       const sideInput = document.getElementById('sidebar-search-input') as HTMLInputElement | null
-      if (sideInput && window.innerWidth >= 768) {
+      if (sideInput && window.innerWidth >= 768 && window.innerHeight >= 521) {
         sideInput.focus()
         sideInput.select()
         return
@@ -85,6 +91,7 @@ function onKeyDown(e: KeyboardEvent) {
     escape: () => {
       if (ui.contextMenu || ui.sheet) return closeMenus()
       if (ui.shortcutsOpen) { ui.shortcutsOpen = false; return }
+      if (ui.immersiveLyrics) { ui.immersiveLyrics = false; return }
       if (player.expanded) { player.expanded = false; return }
       if (ui.rightPanel) setRightPanel(null)
     },
@@ -125,6 +132,7 @@ onBeforeUnmount(() => {
   <MiniPlayer />
   <TabBar />
   <NowPlaying />
+  <ImmersiveLyrics />
   <ActionSheet />
   <ContextMenu />
   <ShortcutsModal />

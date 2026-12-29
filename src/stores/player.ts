@@ -4,6 +4,7 @@ import { candidateAssetUrls, type Track } from '../lib/catalog'
 import { parseLrc, type LyricLine } from '../lib/lyrics'
 import { useLibrary } from './library'
 import { playableUrl } from '../lib/offline'
+import { extractCoverPalette, type CoverPalette } from '../lib/palette'
 import * as fx from '../lib/effects'
 import { toast } from '../ui'
 
@@ -54,6 +55,7 @@ export const usePlayer = defineStore('player', () => {
 
   const current = computed(() => queue.value[index.value] ?? null)
   const lyrics = ref<LyricLine[]>([])
+  const coverPalette = ref<CoverPalette | null>(null)
 
   const upNextEntries = computed<QueueEntry[]>(() => {
     if (index.value < 0) return []
@@ -246,6 +248,9 @@ export const usePlayer = defineStore('player', () => {
     // 同步切换歌词与系统媒体卡片，杜绝切歌期间残留上一首歌词
     void loadLyrics(t, my, i)
     updateSession(t)
+    void extractCoverPalette(t.coverUrl).then((pal) => {
+      if (my === seq) coverPalette.value = pal
+    })
 
     if (typeof navigator !== 'undefined' && navigator.onLine === false && !lib.isOffline(t.id)) {
       try { audio.pause() } catch { /* 忽略 */ }
@@ -419,7 +424,7 @@ export const usePlayer = defineStore('player', () => {
   return {
     audio,
     queue, order, index, current, playing, buffering, playError, time, duration, shuffle, repeat, rate, volume, expanded,
-    lyrics, upNext, upNextEntries, preset, vinyl, sleepAt, sleepEndOfTrack,
+    lyrics, coverPalette, upNext, upNextEntries, preset, vinyl, sleepAt, sleepEndOfTrack,
     playList, toggle, retry, next, prev, seek, toggleShuffle, cycleRepeat,
     playNext, addToQueue, removeFromQueue, jumpToQueueIndex, jumpTo, setSleep,
   }

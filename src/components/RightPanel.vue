@@ -3,6 +3,7 @@ import { computed, nextTick, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { usePlayer } from '../stores/player'
 import { useSettings } from '../stores/settings'
+import { findActiveLyricIndex, formatLyricDisplay, formatOffset, type LyricDisplayMode } from '../lib/lyrics'
 import { setRightPanel, toast, ui } from '../ui'
 import { trackMenu } from '../actions'
 import Artwork from './Artwork.vue'
@@ -15,16 +16,13 @@ const settings = useSettings()
 const lyricBox = ref<HTMLElement>()
 const shareModalOpen = ref(false)
 const shareStartIdx = ref(0)
+const showOffset = ref(false)
 
-const activeLine = computed(() => {
-  const t = p.time + 0.25
-  let i = -1
-  for (let k = 0; k < p.lyrics.length; k++) {
-    if (p.lyrics[k].time <= t) i = k
-    else break
-  }
-  return i
-})
+const trackOffset = computed(() => settings.getLyricOffset(p.current?.id))
+const activeLine = computed(() => findActiveLyricIndex(p.lyrics, p.time, trackOffset.value))
+const displayLines = computed(() => p.lyrics.map((l) => formatLyricDisplay(l, settings.lyricMode)))
+const hasTranslation = computed(() => p.lyrics.some((l) => l.tr && l.tr.trim() && l.tr.trim() !== l.text.trim()))
+const langShort = computed(() => ({ bilingual: '双', original: '原', translation: '译' })[settings.lyricMode])
 
 watch([activeLine, () => ui.rightPanel], async () => {
   if (ui.rightPanel !== 'lyrics') return
@@ -40,6 +38,12 @@ function cycleLyricSize() {
   const names = { s: '小', m: '标准', l: '大' }
   settings.lyricSize = order[(order.indexOf(settings.lyricSize) + 1) % order.length]
   toast(`歌词字号：${names[settings.lyricSize]}`)
+}
+
+function cycleLang() {
+  const next = settings.cycleLyricMode()
+  const labels: Record<LyricDisplayMode, string> = { bilingual: '双语', original: '仅原文', translation: '仅译文' }
+  toast(`歌词模式：${labels[next]}`)
 }
 
 function openShare(idx?: number) {
@@ -93,9 +97,16 @@ function goArtist(name: string) {
           <button class="rp-artist" @click="goArtist(p.current.artist)">{{ p.current.artist }}</button>
         </div>
         <template v-if="ui.rightPanel === 'lyrics'">
+          <button v-if="hasTranslation" class="rp-pill" title="切换双语/原文/译文" @click="cycleLang">{{ langShort }}</button>
+          <button class="rp-pill" :class="{ on: showOffset || trackOffset !== 0 }" title="调节歌词时间偏移" @click="showOffset = !showOffset">
+            {{ trackOffset === 0 ? '±' : formatOffset(trackOffset) }}
+          </button>
           <button class="rp-pill" title="切换歌词字号" @click="cycleLyricSize">Aa</button>
           <button v-if="p.lyrics.length" class="rp-pill" aria-label="生成歌词分享卡片" title="歌词分享卡片" @click="openShare()">
-            <Icon name="card" :size="16" />
+            <Icon name="card" :size="15" />
+          </button>
+          <button class="rp-pill" aria-label="沉浸式歌词模式 (I)" title="沉浸式歌词 (I)" @click="ui.immersiveLyrics = true">
+            <Icon name="expand" :size="15" />
           </button>
         </template>
         <template v-else>
@@ -108,21 +119,29 @@ function goArtist(name: string) {
         </template>
       </div>
 
+      <div v-if="ui.rightPanel === 'lyrics' && showOffset && p.current" class="rp-offset">
+        <button @click="settings.adjustLyricOffset(p.current.id, -0.5)">-0.5s</button>
+        <button @click="settings.adjustLyricOffset(p.current.id, -0.1)">-0.1s</button>
+        <button class="val" title="点击归零" @click="settings.resetLyricOffset(p.current.id)">{{ formatOffset(trackOffset) }}</button>
+        <button @click="settings.adjustLyricOffset(p.current.id, 0.1)">+0.1s</button>
+        <button @click="settings.adjustLyricOffset(p.current.id, 0.5)">+0.5s</button>
+      </div>
+
       <!-- 歌词视图 -->
       <div v-if="ui.rightPanel === 'lyrics'" ref="lyricBox" class="rp-body rp-lyrics" :style="{ fontSize: lyricFont }">
         <p v-if="!p.current" class="rp-empty">选择一首歌曲开始聆听</p>
         <p v-else-if="!p.lyrics.length" class="rp-empty">暂无歌词，请欣赏音乐</p>
         <template v-else>
           <button
-            v-for="(l, i) in p.lyrics"
+            v-for="(line, i) in displayLines"
             :key="i"
             class="rline"
             :class="{ on: i === activeLine, past: i < activeLine }"
-            @click="p.seek(l.time)"
+            @click="p.seek(Math.max(0, p.lyrics[i].time - trackOffset))"
             @contextmenu.prevent="openShare(i)"
           >
-            <div>{{ l.text }}</div>
-            <div v-if="l.tr" class="rtr">{{ l.tr }}</div>
+            <div>{{ line.primary }}</div>
+            <div v-if="line.secondary" class="rtr">{{ line.secondary }}</div>
           </button>
           <div style="height: 36%" />
         </template>
@@ -239,6 +258,28 @@ function goArtist(name: string) {
 }
 .rp-pill.on { background: var(--accent); color: #fff; }
 .rp-pill sup { position: absolute; font-size: 8px; top: 1px; right: 2px; }
+.rp-offset {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 8px 12px;
+  border-bottom: .5px solid var(--sep);
+}
+.rp-offset button {
+  padding: 4px 7px;
+  border-radius: 6px;
+  background: var(--fill);
+  color: var(--label);
+  font-size: 11px;
+  font-weight: 600;
+}
+.rp-offset button.val {
+  background: var(--accent);
+  color: #fff;
+  min-width: 46px;
+  font-variant-numeric: tabular-nums;
+}
 .rp-body {
   flex: 1;
   overflow-y: auto;

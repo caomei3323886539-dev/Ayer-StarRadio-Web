@@ -55,24 +55,41 @@ async function wipeCache() {
     <button class="back" @click="$router.back()"><Icon name="back" :size="22" />返回</button>
     <h1 class="h1">设置</h1>
 
-    <h4 class="gh">角色皮肤</h4>
+    <h4 class="gh">角色皮肤主题</h4>
     <div class="skins">
       <button v-for="k in SKINS" :key="k.id" class="skin" :class="{ on: s.skin === k.id, off: !k.available }" @click="pickSkin(k.id, k.available)">
-        <div class="sw" :style="{ background: `linear-gradient(135deg, ${k.colors.join(',')})` }"><span class="dot" :style="{ background: k.accent }" /></div>
-        <div class="sn">{{ k.name }}</div><div class="ss">{{ k.subtitle }}</div>
+        <div class="sw" :style="{ background: s.isDark ? k.dark.bannerGradient : k.light.bannerGradient }">
+          <span class="sw-badge">{{ k.badge }}</span>
+          <span class="dot" :style="{ background: k.accent }" />
+        </div>
+        <div class="sn">{{ k.name }}</div>
+        <div class="ss">{{ k.subtitle }}</div>
       </button>
     </div>
 
-    <h4 class="gh">外观与播放视图</h4>
+    <h4 class="gh">外观、动态取色与歌词</h4>
     <div class="group">
       <div class="seg">
-        <button v-for="[v, l] in [['auto', '自动'], ['light', '浅色'], ['dark', '深色']]" :key="v" :class="{ on: s.appearance === v }" @click="s.appearance = v as never">{{ l }}</button>
+        <button v-for="[v, l] in [['auto', '跟随系统'], ['light', '浅色'], ['dark', '深色']]" :key="v" :class="{ on: s.appearance === v }" @click="s.appearance = v as never">{{ l }}</button>
+      </div>
+      <div class="cell">
+        <span>封面动态取色背景</span>
+        <div class="seg small">
+          <button :class="{ on: s.dynamicTheme }" @click="s.dynamicTheme = true">开启</button>
+          <button :class="{ on: !s.dynamicTheme }" @click="s.dynamicTheme = false">关闭</button>
+        </div>
       </div>
       <div class="cell">
         <span>播放页样式</span>
         <div class="seg small">
           <button :class="{ on: !player.vinyl }" @click="player.vinyl = false">方形封面</button>
           <button :class="{ on: player.vinyl }" @click="player.vinyl = true">黑胶唱片</button>
+        </div>
+      </div>
+      <div class="cell">
+        <span>歌词语言模式</span>
+        <div class="seg small">
+          <button v-for="[v, l] in [['bilingual', '双语'], ['original', '仅原文'], ['translation', '仅译文']]" :key="v" :class="{ on: s.lyricMode === v }" @click="s.lyricMode = v as never">{{ l }}</button>
         </div>
       </div>
       <div class="cell">
@@ -120,7 +137,7 @@ async function wipeCache() {
       <label class="cell"><span>导入备份（自动合并去重）</span><Icon name="plus" :size="18" /><input type="file" accept=".json,application/json" hidden @change="importData" /></label>
     </div>
 
-    <p class="about">星音电台 · Ayer StarRadio Web v0.2.2<br />Vue 3 · 原生 Apple Music 风格</p>
+    <p class="about">星音电台 · Ayer StarRadio Web v0.3.0<br />Vue 3 · 沉浸式播放与角色主题</p>
   </div>
 </template>
 
@@ -139,7 +156,8 @@ async function wipeCache() {
 .skin { text-align: left; background: var(--bg-card); border-radius: 14px; padding: 10px; border: 2px solid transparent; box-shadow: 0 0 0 .5px var(--sep); }
 .skin.on { border-color: var(--accent); }
 .skin.off { opacity: .65; }
-.sw { height: 70px; border-radius: 8px; position: relative; box-shadow: inset 0 0 0 .5px var(--sep); }
+.sw { height: 76px; border-radius: 10px; position: relative; box-shadow: inset 0 0 0 .5px var(--sep); overflow: hidden; padding: 8px; }
+.sw-badge { display: inline-block; font-size: 10px; font-weight: 700; padding: 2px 7px; border-radius: 999px; background: rgba(0, 0, 0, .28); color: #fff; backdrop-filter: blur(8px); }
 .dot { position: absolute; right: 8px; bottom: 8px; width: 14px; height: 14px; border-radius: 50%; border: 2px solid #fff; }
 .sn { font-weight: 600; margin-top: 8px; font-size: 15px; } .ss { font-size: 12px; color: var(--label-2); }
 .about { text-align: center; color: var(--label-3); font-size: 12px; margin: 30px 0; line-height: 1.8; }
