@@ -7,6 +7,8 @@ import { clearCoverCache } from '../lib/coverCache'
 import { clearCatalogSnapshot, formatBytes, inspectStorageOverview, type StorageOverview } from '../lib/db'
 import { probeBackgroundPlaybackSupport } from '../lib/backgroundAudio'
 import { applyAppUpdate, canInstallPwa, checkAppUpdate, isIosBrowser, isPwaInstalled, promptPwaInstall, updateAvailable } from '../lib/pwa'
+import { buildDiagnosticReport, clearLogs, logEntries } from '../lib/logger'
+import { detectBrowserLabel, safeCopyText } from '../lib/compat'
 import { toast } from '../ui'
 import Icon from '../components/Icon.vue'
 
@@ -21,6 +23,9 @@ const cdnNodes = computed(() => {
   return getCdnHealthSnapshot(allBases)
 })
 const bgReport = probeBackgroundPlaybackSupport()
+const browserLabel = detectBrowserLabel()
+const errorCount = computed(() => logEntries.value.filter((e) => e.level === 'error').length)
+const warnCount = computed(() => logEntries.value.filter((e) => e.level === 'warn').length)
 
 const quotaPct = computed(() => {
   if (!overview.value?.quotaBytes) return 0
@@ -76,7 +81,7 @@ async function doCheckUpdate() {
   try {
     const found = await checkAppUpdate()
     if (found) toast('发现新版本，可点击上方按钮立即更新')
-    else toast('当前已是最新版本 (v0.5.0)')
+    else toast('当前已是最新版本 (v1.0.0)')
   } finally {
     checking.value = false
   }
@@ -85,6 +90,28 @@ async function doCheckUpdate() {
 async function doInstall() {
   const res = await promptPwaInstall()
   if (res === 'unavailable') toast('请在浏览器地址栏右侧点击安装应用图标')
+}
+
+async function copyDiagnostics() {
+  const json = buildDiagnosticReport({ browser: browserLabel, capabilities: bgReport, storage: overview.value })
+  const ok = await safeCopyText(json)
+  toast(ok ? '诊断日志已复制到剪贴板' : '复制失败，请尝试导出文件')
+}
+
+function exportDiagnostics() {
+  const json = buildDiagnosticReport({ browser: browserLabel, capabilities: bgReport, storage: overview.value })
+  const blob = new Blob([json], { type: 'application/json' })
+  const a = document.createElement('a')
+  a.href = URL.createObjectURL(blob)
+  a.download = `ayer-starradio-diagnostics-${new Date().toISOString().slice(0, 10)}.json`
+  a.click()
+  URL.revokeObjectURL(a.href)
+  toast('已导出诊断报告 JSON')
+}
+
+function wipeLogs() {
+  clearLogs()
+  toast('运行日志已清空')
 }
 </script>
 
@@ -183,7 +210,7 @@ async function doInstall() {
       <h3 class="box-title">PWA 桌面应用与版本更新</h3>
       <div class="pwa-row">
         <div>
-          <b>星音电台 Web v0.5.0</b>
+          <b>星音电台 Web v1.0.0 正式稳定版</b>
           <p class="box-sub">{{ isPwaInstalled ? '当前正以独立应用模式运行' : '可安装到桌面或主屏幕，享受原生窗口体验' }}</p>
         </div>
         <div class="ci-acts">
@@ -196,8 +223,13 @@ async function doInstall() {
 
     <!-- 浏览器后台播放兼容性体检 -->
     <section class="card-box">
-      <h3 class="box-title">浏览器后台播放与离线兼容性</h3>
-      <p class="box-sub">{{ bgReport.wakeKeepHint }}</p>
+      <div class="row-between">
+        <div>
+          <h3 class="box-title">浏览器后台播放与离线兼容性</h3>
+          <p class="box-sub">{{ bgReport.wakeKeepHint }}</p>
+        </div>
+        <span class="tag-pill">{{ browserLabel }}</span>
+      </div>
       <div class="cap-grid">
         <div class="cap" :class="{ ok: bgReport.mediaSession }"><span>Media Session 锁屏控制</span><b>{{ bgReport.mediaSession ? '支持' : '不支持' }}</b></div>
         <div class="cap" :class="{ ok: bgReport.positionState }"><span>锁屏进度条同步</span><b>{{ bgReport.positionState ? '支持' : '不支持' }}</b></div>
@@ -206,6 +238,30 @@ async function doInstall() {
         <div class="cap" :class="{ ok: bgReport.indexedDB }"><span>IndexedDB 本机曲库</span><b>{{ bgReport.indexedDB ? '支持' : '不支持' }}</b></div>
         <div class="cap" :class="{ ok: bgReport.webAudio }"><span>Web Audio 音效引擎</span><b>{{ bgReport.webAudio ? '支持' : '不支持' }}</b></div>
       </div>
+    </section>
+
+    <!-- 运行日志与错误诊断 -->
+    <section class="card-box">
+      <div class="row-between">
+        <div>
+          <h3 class="box-title">运行日志与错误诊断</h3>
+          <p class="box-sub">已记录 {{ logEntries.length }} 条 · 错误 {{ errorCount }} · 警告 {{ warnCount }}</p>
+        </div>
+        <div class="ci-acts">
+          <button class="cbtn" @click="copyDiagnostics">复制诊断报告</button>
+          <button class="cbtn" @click="exportDiagnostics">导出 JSON</button>
+          <button class="cbtn danger" @click="wipeLogs">清空日志</button>
+        </div>
+      </div>
+      <div v-if="logEntries.length" class="log-list">
+        <div v-for="entry in logEntries.slice(0, 12)" :key="entry.id" class="log-row" :class="entry.level">
+          <span class="log-lvl">{{ entry.level.toUpperCase() }}</span>
+          <span class="log-scope">{{ entry.scope }}</span>
+          <span class="log-msg">{{ entry.message }}</span>
+          <span class="log-ts">{{ new Date(entry.ts).toLocaleTimeString() }}</span>
+        </div>
+      </div>
+      <p v-else class="box-sub" style="margin-top:10px">暂无运行异常或诊断记录。</p>
     </section>
   </div>
 </template>
@@ -253,4 +309,12 @@ async function doInstall() {
 .cap { display: flex; justify-content: space-between; align-items: center; padding: 9px 12px; border-radius: 10px; background: var(--fill); font-size: 13px; }
 .cap b { color: #ff3b30; }
 .cap.ok b { color: #34c759; }
+.log-list { margin-top: 12px; display: flex; flex-direction: column; gap: 6px; }
+.log-row { display: flex; align-items: center; gap: 8px; padding: 7px 10px; border-radius: 8px; background: var(--fill); font-size: 12px; }
+.log-lvl { font-weight: 700; font-size: 10px; padding: 2px 6px; border-radius: 5px; background: var(--bg-elev); color: var(--label-2); flex: none; }
+.log-row.warn .log-lvl { color: #ff9500; }
+.log-row.error .log-lvl { color: #ff3b30; }
+.log-scope { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; color: var(--label-2); flex: none; }
+.log-msg { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.log-ts { font-size: 11px; color: var(--label-3); font-variant-numeric: tabular-nums; flex: none; }
 </style>

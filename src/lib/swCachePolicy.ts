@@ -3,7 +3,7 @@
  * - 仅清理当前应用外壳的旧版缓存（ayer-web-shell-* 与历史遗留 ayer-web-v1）
  * - 严禁清理用户离线音频缓存（ayer-offline-audio-*）、封面缓存（ayer-cover-cache-*）或同源其他仓库缓存
  */
-export const CURRENT_SHELL_CACHE = 'ayer-web-shell-v5'
+export const CURRENT_SHELL_CACHE = 'ayer-web-shell-v6'
 export const SHELL_CACHE_PREFIX = 'ayer-web-shell-'
 export const LEGACY_SHELL_CACHES = ['ayer-web-v1']
 export const PROTECTED_AUDIO_CACHE_PREFIX = 'ayer-offline-audio-'

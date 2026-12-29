@@ -154,7 +154,7 @@ async function wipeCache() {
       <label class="cell"><span>导入备份（支持校验与冲突处理）</span><Icon name="plus" :size="18" /><input type="file" accept=".json,application/json" hidden @change="importData" /></label>
     </div>
 
-    <p class="about">星音电台 · Ayer StarRadio Web v0.5.0<br />Vue 3 · PWA 桌面级音乐体验</p>
+    <p class="about">星音电台 · Ayer StarRadio Web v1.0.0<br />Vue 3 · 正式稳定版 · PWA 桌面级音乐体验</p>
 
     <BackupImportModal
       v-if="pendingBackup"
@@ -181,7 +181,7 @@ async function wipeCache() {
 .skin.on { border-color: var(--accent); }
 .skin.off { opacity: .65; }
 .sw { height: 76px; border-radius: 10px; position: relative; box-shadow: inset 0 0 0 .5px var(--sep); overflow: hidden; padding: 8px; }
-.sw-badge { display: inline-block; font-size: 10px; font-weight: 700; padding: 2px 7px; border-radius: 999px; background: rgba(0, 0, 0, .28); color: #fff; backdrop-filter: blur(8px); }
+.sw-badge { display: inline-block; font-size: 10px; font-weight: 700; padding: 2px 7px; border-radius: 999px; background: rgba(0, 0, 0, .28); color: #fff; backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); }
 .dot { position: absolute; right: 8px; bottom: 8px; width: 14px; height: 14px; border-radius: 50%; border: 2px solid #fff; }
 .sn { font-weight: 600; margin-top: 8px; font-size: 15px; } .ss { font-size: 12px; color: var(--label-2); }
 .about { text-align: center; color: var(--label-3); font-size: 12px; margin: 30px 0; line-height: 1.8; }

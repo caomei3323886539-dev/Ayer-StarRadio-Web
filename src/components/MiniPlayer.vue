@@ -247,6 +247,13 @@ function goArtist() {
     border-radius: 50%;
     background: var(--accent);
   }
+  .desk-scrub input[type=range]::-moz-range-thumb, .vol-range::-moz-range-thumb {
+    width: 10px;
+    height: 10px;
+    border: 0;
+    border-radius: 50%;
+    background: var(--accent);
+  }
   .desk-right { align-items: center; gap: 4px; flex: none; }
   .vol-range { width: 72px; margin-right: 4px; }
 }

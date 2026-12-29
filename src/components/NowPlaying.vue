@@ -273,7 +273,7 @@ const langShort = computed(() => ({ bilingual: '双', original: '原', translati
 .np-inner { position: relative; height: 100%; max-width: 540px; margin: 0 auto; display: flex; flex-direction: column; padding: calc(env(safe-area-inset-top) + 6px) 28px calc(env(safe-area-inset-bottom) + 16px); }
 .np-top { display: flex; flex-direction: column; align-items: center; gap: 6px; }
 .grabber { padding: 8px 30px; } .grabber span { display: block; width: 38px; height: 5px; border-radius: 3px; background: #fff7; }
-.view-switch { display: inline-flex; background: rgba(255,255,255,.14); border-radius: 999px; padding: 2px; backdrop-filter: blur(12px); }
+.view-switch { display: inline-flex; background: rgba(255,255,255,.14); border-radius: 999px; padding: 2px; backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); }
 .view-switch button { padding: 4px 14px; border-radius: 999px; font-size: 12px; font-weight: 600; color: rgba(255,255,255,.75); transition: background .2s, color .2s; }
 .view-switch button.on { background: rgba(255,255,255,.92); color: #111; }
 .stage { flex: 1; min-height: 0; display: flex; flex-direction: column; justify-content: center; }

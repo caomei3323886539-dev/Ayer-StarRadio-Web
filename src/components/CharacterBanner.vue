@@ -110,6 +110,7 @@ function openImmersive() {
   border-radius: 999px;
   background: rgba(255, 255, 255, .18);
   backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
 }
 .cb-switch {
   display: inline-flex;
@@ -122,6 +123,7 @@ function openImmersive() {
   background: rgba(0, 0, 0, .24);
   color: #fff;
   backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
   border: 1px solid rgba(255, 255, 255, .22);
   transition: transform .18s ease, background .2s ease;
 }
@@ -144,7 +146,7 @@ function openImmersive() {
 }
 .cb-btn:active { transform: scale(.97); }
 .cb-btn.primary { background: #ffffff; color: #111827; box-shadow: 0 6px 18px rgba(0, 0, 0, .22); }
-.cb-btn.ghost { background: rgba(255, 255, 255, .18); color: #fff; backdrop-filter: blur(12px); border: 1px solid rgba(255, 255, 255, .24); }
+.cb-btn.ghost { background: rgba(255, 255, 255, .18); color: #fff; backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); border: 1px solid rgba(255, 255, 255, .24); }
 .cb-btn.ghost:hover { background: rgba(255, 255, 255, .28); }
 
 .cb-artstack {

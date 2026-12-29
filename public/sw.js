@@ -1,6 +1,6 @@
 // 离线应用外壳缓存（命名与清理范围须与 src/lib/swCachePolicy.ts 严格一致）
 // 离线音频（ayer-offline-audio-v1）与封面缓存（ayer-cover-cache-v1）由应用层独立管理，严禁误删
-const SHELL_CACHE = 'ayer-web-shell-v5'
+const SHELL_CACHE = 'ayer-web-shell-v6'
 const SHELL_CACHE_PREFIX = 'ayer-web-shell-'
 const LEGACY_SHELL_CACHES = ['ayer-web-v1']
 const PROTECTED_AUDIO_CACHE_PREFIX = 'ayer-offline-audio-'

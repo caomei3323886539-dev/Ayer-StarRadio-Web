@@ -208,7 +208,7 @@ function pickHistory(term: string) {
 </template>
 
 <style scoped>
-.searchbar { display: flex; align-items: center; gap: 8px; background: var(--fill); border-radius: 11px; padding: 9px 12px; color: var(--label-2); position: sticky; top: calc(env(safe-area-inset-top) + 6px); z-index: 5; backdrop-filter: blur(20px); }
+.searchbar { display: flex; align-items: center; gap: 8px; background: var(--fill); border-radius: 11px; padding: 9px 12px; color: var(--label-2); position: sticky; top: calc(env(safe-area-inset-top) + 6px); z-index: 5; backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px); }
 .searchbar input { flex: 1; border: 0; background: transparent; font: inherit; font-size: 16px; color: var(--label); outline: none; }
 .clr { color: var(--label-2); display: grid; place-items: center; padding: 2px; }
 .cat-bar { display: flex; gap: 8px; margin-top: 12px; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; }

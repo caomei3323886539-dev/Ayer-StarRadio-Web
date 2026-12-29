@@ -3,14 +3,19 @@
   <head>
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="./icon.svg" />
+    <link rel="apple-touch-icon" href="./icon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="description" content="星音电台 Ayer StarRadio Web — Apple Music 风格的艾耶尔大陆官方网页音乐播放器，支持中日双语同步歌词、黑胶唱片视图、多线路故障恢复、离线缓存与 PWA 安装。" />
     <meta name="theme-color" content="#f5f7fb" />
+    <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="apple-mobile-web-app-title" content="星音电台" />
     <link rel="manifest" href="./manifest.webmanifest" />
     <title>星音电台 · Ayer StarRadio</title>
   </head>
   <body>
+    <noscript>星音电台需要启用 JavaScript 才能正常播放音乐与加载曲库。</noscript>
     <div id="app"></div>
     <script type="module" src="/src/main.ts"></script>
   </body>

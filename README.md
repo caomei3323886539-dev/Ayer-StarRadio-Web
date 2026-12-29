@@ -1,9 +1,21 @@
 # 星音电台 · Ayer StarRadio Web
 
-星音电台专属 HTML5 网页端应用仓库（专注于 Web 桌面端与移动端浏览器 / PWA 体验），基于 Vue 3 + Vite + TypeScript + Pinia 构建，采用原生 Apple Music 设计风格。曲库读取 `Ayer-StarRadio` 仓库 `pages/radio-static-v2` 分支的 `data/tracks.json`（多源自动回退）。
+[![Version](https://img.shields.io/badge/version-v1.0.0-fa233b)](./CHANGELOG.md)
+[![Vue 3](https://img.shields.io/badge/Vue-3.5-42b883)](https://vuejs.org/)
+[![PWA Ready](https://img.shields.io/badge/PWA-Ready-0a84ff)](./public/manifest.webmanifest)
 
-## 核心特性（v0.5.0）
-- **PWA 与性能优化（v0.5.0 新增）**：
+星音电台专属 HTML5 网页端应用仓库（专注于 Web 桌面端与移动端浏览器 / PWA 体验），基于 Vue 3 + Vite + TypeScript + Pinia 构建，采用原生 Apple Music 设计风格。曲库读取 `Ayer-StarRadio` 仓库 `pages/radio-static-v2` 分支的 `data/tracks.json`（6 节点多线路自动故障恢复）。
+
+- **在线体验**：https://caomei3323886539-dev.github.io/Ayer-StarRadio-Web/
+- **开发文档**：[docs/DEVELOPMENT.md](./docs/DEVELOPMENT.md)
+- **版本日志**：[CHANGELOG.md](./CHANGELOG.md)
+
+## 核心特性（v1.0.0 正式稳定版）
+- **稳定版质量保障与诊断（v1.0.0 新增）**：
+  - **全局错误处理与诊断日志**：内置结构化环形运行日志、Vue/全局脚本/未处理 Promise 异常捕获与顶部异常恢复提示条，可在缓存管理中心一键查看、复制或导出 JSON 诊断报告。
+  - **跨浏览器与移动端兼容性加固**：完整适配 Chrome、Edge、Firefox 与 Safari / iOS Safari（`-webkit-backdrop-filter`、`::-moz-range-thumb`、`100vh/100dvh` 渐进回退、`playsinline` 音频播放、`safeUuid` 与剪贴板降级）。
+  - **Lighthouse 性能、SEO 与无障碍优化**：完善页面语义化元信息、键盘焦点与跳转链接、PWA 图标与离线外壳缓存。
+- **PWA 与性能优化（v0.5.0）**：
   - **完善 PWA 安装体验 & 版本更新提示**：升级 `manifest.webmanifest`（独立 `id`、`maskable` 图标、快捷方式与 `window-controls-overlay`），侧边栏与缓存中心支持一键安装桌面应用及 iOS 添加主屏指引；Service Worker 检测到新版本后通过顶部横幅提示「立即更新」，点击平滑接管并刷新。
   - **本地曲库缓存 & IndexedDB 统一数据管理**：引入 `ayer-catalog-cache` IndexedDB 快照，启动即秒开曲库并在后台静默拉取最新目录；统一管理曲库快照、本机音乐（`ayer-local-music`）、离线音频缓存与封面缓存的容量统计与精细清理。
   - **封面懒加载与独立缓存**：封面组件接入 `IntersectionObserver` 视口懒加载与淡入动画，搭配独立 `ayer-cover-cache-v1` Cache Storage + 64 项内存 LRU 对象池与多线路容错回退。

@@ -408,12 +408,13 @@ function close() {
   cursor: pointer;
 }
 .imm-scrub input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 0; height: 0; }
+.imm-scrub input[type=range]::-moz-range-thumb { width: 0; height: 0; border: 0; }
 .imm-times { display: flex; justify-content: space-between; font-size: 12px; color: rgba(255, 255, 255, .7); margin-top: 5px; font-variant-numeric: tabular-nums; }
 .imm-controls { display: flex; align-items: center; justify-content: space-between; padding: 0 4px; }
 .imm-controls .icon-btn { color: #fff; position: relative; }
 .imm-controls .icon-btn.sm { color: rgba(255, 255, 255, .62); }
 .imm-controls .icon-btn.sm.active { color: #fff; background: rgba(255, 255, 255, .18); }
-.play-btn { width: 58px; height: 58px; background: rgba(255, 255, 255, .18); backdrop-filter: blur(12px); }
+.play-btn { width: 58px; height: 58px; background: rgba(255, 255, 255, .18); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); }
 .rep1 { position: absolute; top: 2px; right: 2px; font-size: 9px; font-weight: 700; }
 
 .imm-lyrics {

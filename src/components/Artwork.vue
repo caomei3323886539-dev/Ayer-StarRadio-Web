@@ -73,7 +73,7 @@ onBeforeUnmount(() => {
     <img
       v-if="displaySrc && !failed"
       :src="displaySrc"
-      :alt="alt"
+      :alt="alt ?? ''"
       :class="{ ready: loaded }"
       loading="lazy"
       decoding="async"

@@ -9,6 +9,7 @@ import { playableUrl } from '../lib/offline'
 import { extractCoverPalette, type CoverPalette } from '../lib/palette'
 import * as fx from '../lib/effects'
 import { toast } from '../ui'
+import { logger } from '../lib/logger'
 
 export type RepeatMode = 'off' | 'all' | 'one'
 
@@ -36,6 +37,8 @@ export const usePlayer = defineStore('player', () => {
   const audio = new Audio()
   audio.preload = 'auto'
   audio.crossOrigin = 'anonymous'
+  audio.setAttribute?.('playsinline', '')
+  audio.setAttribute?.('webkit-playsinline', '')
 
   const preset = ref<fx.PresetId>((localStorage.getItem('ayer:preset') as fx.PresetId) || 'standard')
   const vinyl = ref(localStorage.getItem('ayer:vinyl') === '1')
@@ -247,8 +250,11 @@ export const usePlayer = defineStore('player', () => {
     if (!t || !audio.getAttribute('src')) return
     const code = audio.error?.code
     if (code === 1) return // MEDIA_ERR_ABORTED
+    logger.warn('player', `音频加载异常，尝试回退线路: ${t.title}`, { code, src: activeCandidates[candidateIdx] })
     if (tryNextCandidate(seq, t)) return
-    failPlayback(t, describeMediaError(code))
+    const reason = describeMediaError(code)
+    logger.error('player', `所有线路播放失败: ${t.title} (${reason})`)
+    failPlayback(t, reason)
   })
   audio.addEventListener('ended', () => {
     clearRecentTimer()

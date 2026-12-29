@@ -2,6 +2,7 @@ import { get, set, del, keys, createStore } from 'idb-keyval'
 import { candidateAssetUrls, matchAssetBase, type Track } from './catalog'
 import { reportCdnFailure, reportCdnSuccess } from './cdnHealth'
 import { resolveCachedCover } from './coverCache'
+import { safeUuid } from './compat'
 
 /** 离线缓存：使用 Cache Storage 保存线上音频，断网时直接从缓存生成 blob URL 播放 */
 export const AUDIO_CACHE = 'ayer-offline-audio-v1'
@@ -120,7 +121,7 @@ export async function importLocalFiles(files: File[]): Promise<Track[]> {
     const [fa, ft] = base(f.name).includes(' - ') ? base(f.name).split(' - ', 2) : ['', base(f.name)]
     const lrc = lrcs.get(base(f.name))
     const rec: LocalRecord = {
-      id: 'local:' + crypto.randomUUID(),
+      id: 'local:' + safeUuid(),
       title: tag.title || ft, artist: tag.artist || fa || '本机音乐', album: tag.album || '本机音乐',
       lyrics: lrc ? await lrc.text() : tag.lyrics || '', file: f, cover: tag.cover, addedAt: Date.now(),
     }

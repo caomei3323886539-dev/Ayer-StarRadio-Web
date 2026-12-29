@@ -39,8 +39,8 @@ export const SKINS: CharacterSkinConfig[] = [
     colors: ['#EAF4FF', '#BFE0FF', '#7FB8F0'],
     accent: '#2F7FE0',
     light: {
-      accent: '#2F7FE0',
-      accentSoft: 'rgba(47, 127, 224, 0.14)',
+      accent: '#1D68C4',
+      accentSoft: 'rgba(29, 104, 196, 0.14)',
       glow1: '#86C3FF',
       glow2: '#C7E2FF',
       glow3: '#FFE7BA',

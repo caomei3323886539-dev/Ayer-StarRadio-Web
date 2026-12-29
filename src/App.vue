@@ -6,6 +6,7 @@ import { usePlayer } from './stores/player'
 import { useSettings } from './stores/settings'
 import { initNetworkMonitor, isOnline } from './lib/network'
 import { applyAppUpdate, updateAvailable } from './lib/pwa'
+import { dismissFatalError, lastFatalError } from './lib/logger'
 import { syncMediaPlaybackState, syncMediaPositionState } from './lib/backgroundAudio'
 import { handleGlobalKeydown } from './lib/shortcuts'
 import { closeMenus, setRightPanel, toast, toggleRightPanel, ui } from './ui'
@@ -139,6 +140,13 @@ onBeforeUnmount(() => {
   <div class="skin-glow" aria-hidden="true" />
   <DesktopSidebar />
   <main id="main-content" class="app-main" :class="{ 'has-rpanel': !!ui.rightPanel }" tabindex="-1">
+    <div v-if="lastFatalError" class="net-banner err" role="alert" aria-live="assertive">
+      <span>{{ lastFatalError }}</span>
+      <span style="display:inline-flex;gap:12px">
+        <RouterLink to="/cache" class="net-act" @click="dismissFatalError">查看日志</RouterLink>
+        <button class="net-act" @click="dismissFatalError">忽略</button>
+      </span>
+    </div>
     <div v-if="updateAvailable" class="net-banner warn" role="status" aria-live="polite">
       <span>发现星音电台新版本，点击即可刷新体验</span>
       <button class="net-act" @click="applyAppUpdate">立即更新</button>
@@ -187,6 +195,11 @@ onBeforeUnmount(() => {
   background: color-mix(in srgb, var(--accent) 14%, var(--bg-card));
   color: var(--label);
   box-shadow: inset 0 0 0 .5px color-mix(in srgb, var(--accent) 40%, transparent);
+}
+.net-banner.err {
+  background: color-mix(in srgb, #ff3b30 16%, var(--bg-card));
+  color: var(--label);
+  box-shadow: inset 0 0 0 .5px rgba(255, 59, 48, .48);
 }
 .net-act {
   color: var(--accent);

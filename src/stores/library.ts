@@ -3,6 +3,7 @@ import { computed, ref, watch } from 'vue'
 import { getActiveAssetBase, loadCatalog, type Track } from '../lib/catalog'
 import * as off from '../lib/offline'
 import * as db from '../lib/db'
+import { safeUuid } from '../lib/compat'
 import { applyBackupPlan, validateBackupJson, type BackupConflictStrategy, type BackupStats, type ParsedBackup } from '../lib/backup'
 import { toast } from '../ui'
 
@@ -249,7 +250,7 @@ export const useLibrary = defineStore('library', () => {
 
   // ---- 歌单管理、拖动排序与批量管理 ----
   function createPlaylist(name: string, trackIds: string[] = []) {
-    const p = { id: crypto.randomUUID(), name: name.trim() || '新歌单', trackIds: [...new Set(trackIds)], createdAt: Date.now() }
+    const p = { id: safeUuid(), name: name.trim() || '新歌单', trackIds: [...new Set(trackIds)], createdAt: Date.now() }
     playlists.value.unshift(p)
     return p
   }

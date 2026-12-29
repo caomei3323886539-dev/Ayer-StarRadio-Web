@@ -1,4 +1,5 @@
 import type { Track } from './lib/catalog'
+import { safeCopyText } from './lib/compat'
 import { useLibrary, type Playlist } from './stores/library'
 import { usePlayer } from './stores/player'
 import { openContextMenu, openSheet, toast, type MenuPayload, type SheetAction } from './ui'
@@ -104,6 +105,9 @@ async function share(t: Track) {
   const url = location.href.split('#')[0]
   try {
     if (navigator.share) await navigator.share({ title: t.title, text, url })
-    else { await navigator.clipboard.writeText(`${text} ${url}`); toast('链接已复制') }
+    else {
+      const ok = await safeCopyText(`${text} ${url}`)
+      toast(ok ? '链接已复制' : '当前浏览器不支持剪贴板复制')
+    }
   } catch { /* 用户取消 */ }
 }
