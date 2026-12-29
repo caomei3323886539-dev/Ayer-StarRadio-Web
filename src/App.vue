@@ -5,6 +5,8 @@ import { useLibrary } from './stores/library'
 import { usePlayer } from './stores/player'
 import { useSettings } from './stores/settings'
 import { initNetworkMonitor, isOnline } from './lib/network'
+import { applyAppUpdate, updateAvailable } from './lib/pwa'
+import { syncMediaPlaybackState, syncMediaPositionState } from './lib/backgroundAudio'
 import { handleGlobalKeydown } from './lib/shortcuts'
 import { closeMenus, setRightPanel, toast, toggleRightPanel, ui } from './ui'
 import DesktopSidebar from './components/DesktopSidebar.vue'
@@ -102,12 +104,24 @@ function onPageHide() {
   player.persistSession(true)
 }
 
+function onVisibilityChange() {
+  if (document.visibilityState === 'hidden') {
+    player.persistSession(true)
+  } else if (document.visibilityState === 'visible') {
+    syncMediaPlaybackState(player.playing, Boolean(player.current))
+    if (player.current && player.duration > 0) {
+      syncMediaPositionState(player.duration, player.time, player.rate)
+    }
+  }
+}
+
 onMounted(() => {
   initNetworkMonitor(() => {
     if (lib.usingOfflineSnapshot || !lib.tracks.length) void lib.refresh({ notify: true })
   })
   window.addEventListener('keydown', onKeyDown)
   window.addEventListener('pagehide', onPageHide)
+  document.addEventListener('visibilitychange', onVisibilityChange)
   void lib.refresh().finally(() => {
     player.restoreSession()
   })
@@ -116,6 +130,7 @@ onMounted(() => {
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', onKeyDown)
   window.removeEventListener('pagehide', onPageHide)
+  document.removeEventListener('visibilitychange', onVisibilityChange)
 })
 </script>
 
@@ -124,6 +139,10 @@ onBeforeUnmount(() => {
   <div class="skin-glow" aria-hidden="true" />
   <DesktopSidebar />
   <main id="main-content" class="app-main" :class="{ 'has-rpanel': !!ui.rightPanel }" tabindex="-1">
+    <div v-if="updateAvailable" class="net-banner warn" role="status" aria-live="polite">
+      <span>发现星音电台新版本，点击即可刷新体验</span>
+      <button class="net-act" @click="applyAppUpdate">立即更新</button>
+    </div>
     <div v-if="!isOnline" class="net-banner offline" role="status" aria-live="polite">
       <span>当前处于离线模式 · 可播放已下载与本机音乐</span>
       <RouterLink to="/collection/offline" class="net-act">查看已下载</RouterLink>

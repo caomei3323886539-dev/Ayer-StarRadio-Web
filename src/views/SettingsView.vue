@@ -126,8 +126,12 @@ async function wipeCache() {
       <div class="cell"><span>睡眠定时</span><span class="val">{{ player.sleepEndOfTrack ? '本曲结束后停止' : player.sleepAt ? new Date(player.sleepAt).toLocaleTimeString().slice(0, 5) + ' 停止' : '关闭' }}</span></div>
     </div>
 
-    <h4 class="gh">离线缓存与本机音乐</h4>
+    <h4 class="gh">离线缓存、数据与 PWA</h4>
     <div class="group">
+      <RouterLink to="/cache" class="cell link-cell">
+        <span>缓存与数据管理中心（含 CDN 健康与兼容检测）</span>
+        <Icon name="chevronRight" :size="18" class="val" />
+      </RouterLink>
       <RouterLink to="/collection/offline" class="cell link-cell">
         <span>已离线缓存曲目</span>
         <span class="val">{{ lib.offlineIds.length }} 首 · {{ fmtSize(bytes) }}</span>
@@ -150,7 +154,7 @@ async function wipeCache() {
       <label class="cell"><span>导入备份（支持校验与冲突处理）</span><Icon name="plus" :size="18" /><input type="file" accept=".json,application/json" hidden @change="importData" /></label>
     </div>
 
-    <p class="about">星音电台 · Ayer StarRadio Web v0.4.0<br />Vue 3 · 曲库与个人资料库升级</p>
+    <p class="about">星音电台 · Ayer StarRadio Web v0.5.0<br />Vue 3 · PWA 桌面级音乐体验</p>
 
     <BackupImportModal
       v-if="pendingBackup"

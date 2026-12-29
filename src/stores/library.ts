@@ -1,7 +1,8 @@
 import { defineStore } from 'pinia'
 import { computed, ref, watch } from 'vue'
-import { loadCatalog, type Track } from '../lib/catalog'
+import { getActiveAssetBase, loadCatalog, type Track } from '../lib/catalog'
 import * as off from '../lib/offline'
+import * as db from '../lib/db'
 import { applyBackupPlan, validateBackupJson, type BackupConflictStrategy, type BackupStats, type ParsedBackup } from '../lib/backup'
 import { toast } from '../ui'
 
@@ -135,22 +136,49 @@ export const useLibrary = defineStore('library', () => {
   }
 
   const usingOfflineSnapshot = ref(false)
+  const catalogSyncedAt = ref<number | null>(null)
+
+  async function clearAllLocal() {
+    await db.clearLocalMusicStore()
+    localTracks.value = []
+  }
 
   async function refresh(opts: { notify?: boolean } = {}): Promise<boolean> {
     loading.value = true
     error.value = null
     await off.loadLocalTracks().then((l) => (localTracks.value = l)).catch(() => {})
+
+    // 1. 优先瞬时读取 IndexedDB 本地曲库缓存，实现 0ms 首屏秒开
+    if (!tracks.value.length) {
+      const idbSnap = await db.loadCatalogSnapshot()
+      if (idbSnap?.tracks.length) {
+        tracks.value = idbSnap.tracks
+        catalogSyncedAt.value = idbSnap.syncedAt
+        void syncOffline()
+      }
+    }
+
     let syncedOnline = false
     try {
       try {
-        tracks.value = await loadCatalog()
-        localStorage.setItem(KEY + ':catalog', JSON.stringify(tracks.value))
+        const fresh = await loadCatalog()
+        tracks.value = fresh
+        const savedSnap = await db.saveCatalogSnapshot(fresh, getActiveAssetBase())
+        catalogSyncedAt.value = savedSnap.syncedAt
+        localStorage.setItem(KEY + ':catalog', JSON.stringify(fresh))
         usingOfflineSnapshot.value = false
         syncedOnline = true
       } catch (e) {
-        const snap = localStorage.getItem(KEY + ':catalog')
-        if (!snap) throw e
-        tracks.value = JSON.parse(snap)
+        // 断网或源不可达：依次回退 IndexedDB 快照与 localStorage 快照
+        const idbSnap = await db.loadCatalogSnapshot()
+        if (idbSnap?.tracks.length) {
+          tracks.value = idbSnap.tracks
+          catalogSyncedAt.value = idbSnap.syncedAt
+        } else {
+          const snap = localStorage.getItem(KEY + ':catalog')
+          if (!snap) throw e
+          tracks.value = JSON.parse(snap)
+        }
         usingOfflineSnapshot.value = true
         toast('网络异常，当前展示本地缓存曲库')
       }
@@ -307,7 +335,7 @@ export const useLibrary = defineStore('library', () => {
   }
 
   return {
-    localTracks, allTracks, offlineIds, progress, usingOfflineSnapshot, isOffline, download, downloadAll, removeDownload, clearDownloads, importLocal, removeLocal,
+    localTracks, allTracks, offlineIds, progress, usingOfflineSnapshot, catalogSyncedAt, isOffline, download, downloadAll, removeDownload, clearDownloads, importLocal, removeLocal, clearAllLocal,
     tracks, loading, error, favorites, playlists, recents, newIds, albums, artists,
     stats, totalPlays, topTracks, recordPlay, recordListenSeconds, getPlayCount, clearStats,
     searchHistory, addSearchHistory, removeSearchHistory, clearSearchHistory,

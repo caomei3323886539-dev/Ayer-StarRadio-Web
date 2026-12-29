@@ -1,6 +1,8 @@
 import { defineStore } from 'pinia'
 import { computed, ref, watch } from 'vue'
-import { candidateAssetUrls, type Track } from '../lib/catalog'
+import { candidateAssetUrls, matchAssetBase, type Track } from '../lib/catalog'
+import { reportCdnFailure, reportCdnSuccess } from '../lib/cdnHealth'
+import { syncMediaPlaybackState, syncMediaPositionState } from '../lib/backgroundAudio'
 import { parseLrc, type LyricLine } from '../lib/lyrics'
 import { useLibrary } from './library'
 import { playableUrl } from '../lib/offline'
@@ -176,6 +178,9 @@ export const usePlayer = defineStore('player', () => {
   function tryNextCandidate(mySeq: number, t: Track): boolean {
     if (mySeq !== seq) return false
     if (typeof navigator !== 'undefined' && navigator.onLine === false) return false
+    const failedUrl = activeCandidates[candidateIdx]
+    const failedBase = failedUrl ? matchAssetBase(failedUrl) : null
+    if (failedBase) reportCdnFailure(failedBase)
     if (candidateIdx + 1 >= activeCandidates.length) return false
     candidateIdx++
     const nextUrl = activeCandidates[candidateIdx]
@@ -195,6 +200,7 @@ export const usePlayer = defineStore('player', () => {
       lastTimeSample = clamped
       pendingSeekTime = null
     }
+    syncMediaPositionState(duration.value, time.value, rate.value)
   })
   audio.addEventListener('timeupdate', () => {
     const cur = audio.currentTime
@@ -206,16 +212,22 @@ export const usePlayer = defineStore('player', () => {
     time.value = cur
     persistSession(false)
   })
-  audio.addEventListener('durationchange', () => (duration.value = Number.isFinite(audio.duration) ? audio.duration : 0))
+  audio.addEventListener('durationchange', () => {
+    duration.value = Number.isFinite(audio.duration) ? audio.duration : 0
+    syncMediaPositionState(duration.value, time.value, rate.value)
+  })
   audio.addEventListener('play', () => {
     playing.value = true
     playError.value = null
     lastTimeSample = audio.currentTime
+    syncMediaPlaybackState(true, Boolean(current.value))
   })
   audio.addEventListener('pause', () => {
     playing.value = false
     buffering.value = false
     clearRecentTimer()
+    syncMediaPlaybackState(false, Boolean(current.value))
+    syncMediaPositionState(duration.value, audio.currentTime, rate.value)
     persistSession(true)
   })
   audio.addEventListener('waiting', () => (buffering.value = true))
@@ -224,6 +236,10 @@ export const usePlayer = defineStore('player', () => {
     buffering.value = false
     playError.value = null
     lastTimeSample = audio.currentTime
+    const okBase = matchAssetBase(activeCandidates[candidateIdx] || '')
+    if (okBase) reportCdnSuccess(okBase)
+    syncMediaPlaybackState(true, Boolean(current.value))
+    syncMediaPositionState(duration.value, audio.currentTime, rate.value)
     scheduleRecentRecord()
   })
   audio.addEventListener('error', () => {

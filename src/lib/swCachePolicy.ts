@@ -1,16 +1,18 @@
 /**
  * Service Worker 缓存命名与清理策略（与 public/sw.js 保持严格一致）：
  * - 仅清理当前应用外壳的旧版缓存（ayer-web-shell-* 与历史遗留 ayer-web-v1）
- * - 严禁清理用户离线音频缓存（ayer-offline-audio-*）或同源 github.io 下其他仓库的缓存（如 ayer-star-radio-*）
+ * - 严禁清理用户离线音频缓存（ayer-offline-audio-*）、封面缓存（ayer-cover-cache-*）或同源其他仓库缓存
  */
-export const CURRENT_SHELL_CACHE = 'ayer-web-shell-v4'
+export const CURRENT_SHELL_CACHE = 'ayer-web-shell-v5'
 export const SHELL_CACHE_PREFIX = 'ayer-web-shell-'
 export const LEGACY_SHELL_CACHES = ['ayer-web-v1']
 export const PROTECTED_AUDIO_CACHE_PREFIX = 'ayer-offline-audio-'
+export const PROTECTED_COVER_CACHE_PREFIX = 'ayer-cover-cache-'
 
 export function shouldDeleteSwCache(key: string, currentShellCache = CURRENT_SHELL_CACHE): boolean {
   if (!key || key === currentShellCache) return false
   if (key.startsWith(PROTECTED_AUDIO_CACHE_PREFIX)) return false
+  if (key.startsWith(PROTECTED_COVER_CACHE_PREFIX)) return false
   return key.startsWith(SHELL_CACHE_PREFIX) || LEGACY_SHELL_CACHES.includes(key)
 }
 

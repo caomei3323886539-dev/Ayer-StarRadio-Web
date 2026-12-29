@@ -6,7 +6,7 @@ import { usePlayer } from '../stores/player'
 import { openSheet, toast } from '../ui'
 import type { Track } from '../lib/catalog'
 import Artwork from '../components/Artwork.vue'
-import TrackRow from '../components/TrackRow.vue'
+import VirtualTrackList from '../components/VirtualTrackList.vue'
 import Icon from '../components/Icon.vue'
 
 const route = useRoute()
@@ -311,22 +311,18 @@ function plMenu() {
 
       <p v-if="canReorder && !batchMode" class="reorder-tip">提示：可按住左侧 ⋮⋮ 拖动歌曲排序，或使用右侧 ↑ / ↓ 微调顺序</p>
 
-      <TrackRow
-        v-for="(t, i) in list"
-        :key="t.id"
-        :track="t"
-        :list="list"
-        :index="i"
+      <VirtualTrackList
+        v-if="list.length"
+        :tracks="list"
         :playlist-id="playlist?.id"
         :selectable="batchMode"
-        :selected="selectedIds.includes(t.id)"
+        :selected-ids="selectedIds"
         :reorderable="canReorder"
-        :can-move-up="i > 0"
-        :can-move-down="i < list.length - 1"
-        :drag-over="dragOverIdx === i && dragFrom !== i"
+        :drag-from="dragFrom"
+        :drag-over-idx="dragOverIdx"
         @toggle-select="toggleSelect"
-        @move-up="moveTrack(i, i - 1)"
-        @move-down="moveTrack(i, i + 1)"
+        @move-up="moveTrack($event, $event - 1)"
+        @move-down="moveTrack($event, $event + 1)"
         @drag-start="onDragStart"
         @drag-over="onDragOver"
         @drag-drop="onDragDrop"

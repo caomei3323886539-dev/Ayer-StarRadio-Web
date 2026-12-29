@@ -3,6 +3,7 @@ import { ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { useLibrary } from '../stores/library'
 import { playlistMenu } from '../actions'
+import { canInstallPwa, isIosBrowser, isPwaInstalled, promptPwaInstall } from '../lib/pwa'
 import { toast, ui } from '../ui'
 import Icon from './Icon.vue'
 
@@ -114,11 +115,19 @@ async function quickImport(e: Event) {
     </nav>
 
     <div class="side-foot">
+      <button v-if="!isPwaInstalled && (canInstallPwa || isIosBrowser)" class="slink install-btn" @click="promptPwaInstall">
+        <Icon name="download" :size="18" class="sicon" />
+        <span>安装桌面应用</span>
+      </button>
       <label class="slink" tabindex="0" @keydown.enter.prevent="($event.currentTarget as HTMLElement).click()">
         <Icon name="folder" :size="18" class="sicon" />
         <span>导入本地音乐</span>
         <input type="file" multiple accept="audio/*,.mp3,.flac,.wav,.m4a,.ogg,.aac,.opus,.lrc" hidden @change="quickImport" />
       </label>
+      <RouterLink to="/cache" class="slink">
+        <Icon name="downloaded" :size="18" class="sicon" />
+        <span>缓存管理中心</span>
+      </RouterLink>
       <button class="slink" @click="ui.shortcutsOpen = true">
         <Icon name="sliders" :size="18" class="sicon" />
         <span>快捷键</span>

@@ -1,8 +1,10 @@
 import { get, set, del, keys, createStore } from 'idb-keyval'
-import type { Track } from './catalog'
+import { candidateAssetUrls, matchAssetBase, type Track } from './catalog'
+import { reportCdnFailure, reportCdnSuccess } from './cdnHealth'
+import { resolveCachedCover } from './coverCache'
 
-/** 离线缓存：使用 Cache Storage 保存线上音频/封面，断网时直接从缓存生成 blob URL 播放 */
-const AUDIO_CACHE = 'ayer-offline-audio-v1'
+/** 离线缓存：使用 Cache Storage 保存线上音频，断网时直接从缓存生成 blob URL 播放 */
+export const AUDIO_CACHE = 'ayer-offline-audio-v1'
 
 export async function isCached(url: string) {
   const c = await caches.open(AUDIO_CACHE)
@@ -15,25 +17,42 @@ export async function cachedIds(tracks: Track[]) {
   return tracks.filter((t) => ks.has(t.audioUrl)).map((t) => t.id)
 }
 
-/** 下载并缓存，onProgress 回调 0–1 */
+/** 下载并缓存（支持多 CDN 线路自动故障恢复），onProgress 回调 0–1 */
 export async function cacheTrack(t: Track, onProgress?: (p: number) => void, signal?: AbortSignal) {
   const c = await caches.open(AUDIO_CACHE)
-  const r = await fetch(t.audioUrl, { signal, mode: 'cors' })
-  if (!r.ok || !r.body) throw new Error(`HTTP ${r.status}`)
-  const total = Number(r.headers.get('content-length')) || 0
-  const reader = r.body.getReader()
-  const chunks: Uint8Array[] = []
-  let got = 0
-  for (;;) {
-    const { done, value } = await reader.read()
-    if (done) break
-    chunks.push(value)
-    got += value.length
-    if (total) onProgress?.(got / total)
+  const candidates = candidateAssetUrls(t.audioUrl)
+  let lastErr: unknown
+
+  for (const url of candidates) {
+    if (signal?.aborted) throw new DOMException('Aborted', 'AbortError')
+    const base = matchAssetBase(url)
+    const t0 = performance.now()
+    try {
+      const r = await fetch(url, { signal, mode: 'cors' })
+      if (!r.ok || !r.body) throw new Error(`HTTP ${r.status}`)
+      const total = Number(r.headers.get('content-length')) || 0
+      const reader = r.body.getReader()
+      const chunks: Uint8Array[] = []
+      let got = 0
+      for (;;) {
+        const { done, value } = await reader.read()
+        if (done) break
+        chunks.push(value)
+        got += value.length
+        if (total) onProgress?.(got / total)
+      }
+      const blob = new Blob(chunks as BlobPart[], { type: r.headers.get('content-type') || 'audio/mpeg' })
+      await c.put(t.audioUrl, new Response(blob, { headers: { 'content-type': blob.type, 'content-length': String(blob.size) } }))
+      if (base) reportCdnSuccess(base, performance.now() - t0)
+      if (t.coverUrl) void resolveCachedCover(t.coverUrl)
+      return
+    } catch (e) {
+      if (signal?.aborted) throw e
+      if (base) reportCdnFailure(base)
+      lastErr = e
+    }
   }
-  const blob = new Blob(chunks as BlobPart[], { type: r.headers.get('content-type') || 'audio/mpeg' })
-  await c.put(t.audioUrl, new Response(blob, { headers: { 'content-type': blob.type, 'content-length': String(blob.size) } }))
-  if (t.coverUrl) fetch(t.coverUrl, { mode: 'cors' }).then((cr) => { if (cr.ok) return c.put(t.coverUrl!, cr) }).catch(() => {})
+  throw lastErr ?? new Error('离线缓存下载失败')
 }
 
 export async function removeCached(t: Track) {

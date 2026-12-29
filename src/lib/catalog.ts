@@ -1,6 +1,8 @@
+import { rankCdnBases, reportCdnFailure, reportCdnSuccess } from './cdnHealth'
+
 /**
  * 曲库：与 Android 端一致，读取 Ayer-StarRadio 仓库 pages/radio-static-v2 分支的 data/tracks.json。
- * 目录同步走低缓存实时源，资源走多 CDN 自动优选与故障转移。
+ * 目录同步走低缓存实时源，资源走多 CDN 自动优选与健康度故障恢复。
  */
 export interface Track {
   id: string
@@ -35,6 +37,9 @@ export const ASSET_BASES = [
 ]
 
 let assetBase = ASSET_BASES[0]
+export function getActiveAssetBase() {
+  return assetBase
+}
 
 export function pathOf(v: unknown): string | null {
   if (!v) return null
@@ -52,13 +57,18 @@ export function resolveAsset(p: string | null, base = assetBase): string | null 
   return base + p.replace(/^\.?\//, '')
 }
 
-/** 根据当前音频地址生成多 CDN 故障转移候选列表（保持当前地址在首位） */
+export function matchAssetBase(url: string): string | null {
+  return [...ASSET_BASES, ...CATALOG_BASES].find((b) => url.startsWith(b)) ?? null
+}
+
+/** 根据当前音频/封面地址与实时 CDN 健康度生成故障转移候选列表（保持当前地址在首位或优先健康节点） */
 export function candidateAssetUrls(url: string): string[] {
   if (!url || /^(blob:|data:)/.test(url)) return url ? [url] : []
-  const matchedBase = [...ASSET_BASES, ...CATALOG_BASES].find((b) => url.startsWith(b))
+  const matchedBase = matchAssetBase(url)
   if (!matchedBase) return [url]
   const rel = url.slice(matchedBase.length).replace(/^\.?\//, '')
-  const all = [url, ...ASSET_BASES.map((b) => b + rel)]
+  const ranked = rankCdnBases(ASSET_BASES)
+  const all = [url, ...ranked.map((b) => b + rel)]
   return [...new Set(all)]
 }
 
@@ -76,13 +86,18 @@ async function fetchWithTimeout(url: string, ms = 8000) {
 
 export async function loadCatalog(): Promise<Track[]> {
   let lastErr: unknown
-  for (const base of CATALOG_BASES) {
+  const orderedBases = rankCdnBases(CATALOG_BASES)
+  for (const base of orderedBases) {
+    const t0 = typeof performance !== 'undefined' ? performance.now() : Date.now()
     try {
       const r = await fetchWithTimeout(base + 'data/tracks.json')
       const json = await r.json()
+      const latency = (typeof performance !== 'undefined' ? performance.now() : Date.now()) - t0
+      reportCdnSuccess(base, latency)
       if (ASSET_BASES.includes(base)) assetBase = base
       return normalizeCatalog(json, assetBase)
     } catch (e) {
+      reportCdnFailure(base)
       lastErr = e
     }
   }
