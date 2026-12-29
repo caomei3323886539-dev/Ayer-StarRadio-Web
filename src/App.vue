@@ -1,33 +1,119 @@
 <script setup lang="ts">
-import { onMounted } from 'vue'
+import { onBeforeUnmount, onMounted, ref } from 'vue'
+import { useRouter } from 'vue-router'
 import { useLibrary } from './stores/library'
+import { usePlayer } from './stores/player'
 import { useSettings } from './stores/settings'
 import { initNetworkMonitor, isOnline } from './lib/network'
+import { handleGlobalKeydown } from './lib/shortcuts'
+import { closeMenus, setRightPanel, toast, toggleRightPanel, ui } from './ui'
 import DesktopSidebar from './components/DesktopSidebar.vue'
+import RightPanel from './components/RightPanel.vue'
 import TabBar from './components/TabBar.vue'
 import MiniPlayer from './components/MiniPlayer.vue'
 import NowPlaying from './components/NowPlaying.vue'
 import ActionSheet from './components/ActionSheet.vue'
+import ContextMenu from './components/ContextMenu.vue'
+import ShortcutsModal from './components/ShortcutsModal.vue'
 
 useSettings()
+const router = useRouter()
 const lib = useLibrary()
+const player = usePlayer()
+const lastVol = ref(1)
+
+function onKeyDown(e: KeyboardEvent) {
+  handleGlobalKeydown(e, {
+    togglePlay: () => player.toggle(),
+    seekBy: (delta) => {
+      if (!player.current) return
+      const next = Math.max(0, Math.min(player.duration || 0, player.time + delta))
+      player.seek(next)
+    },
+    prev: () => player.prev(),
+    next: () => player.next(),
+    volumeBy: (delta) => {
+      player.volume = Math.max(0, Math.min(1, Math.round((player.volume + delta) * 100) / 100))
+      toast(`音量 ${Math.round(player.volume * 100)}%`)
+    },
+    toggleMute: () => {
+      if (player.volume > 0) {
+        lastVol.value = player.volume
+        player.volume = 0
+        toast('已静音')
+      } else {
+        player.volume = lastVol.value || 0.8
+        toast(`音量 ${Math.round(player.volume * 100)}%`)
+      }
+    },
+    toggleLyrics: () => {
+      if (window.innerWidth >= 768) toggleRightPanel('lyrics')
+      else if (player.current) player.expanded = !player.expanded
+    },
+    toggleQueue: () => {
+      if (window.innerWidth >= 768) toggleRightPanel('queue')
+      else if (player.current) player.expanded = !player.expanded
+    },
+    toggleShuffle: () => {
+      player.toggleShuffle()
+      toast(player.shuffle ? '已开启随机播放' : '已关闭随机播放')
+    },
+    cycleRepeat: () => {
+      player.cycleRepeat()
+      const labels = { off: '关闭循环', all: '列表循环', one: '单曲循环' }
+      toast(labels[player.repeat])
+    },
+    toggleFavorite: () => {
+      if (!player.current) return
+      lib.toggleFav(player.current.id)
+      toast(lib.isFav(player.current.id) ? '已添加到喜爱' : '已取消喜爱')
+    },
+    focusSearch: () => {
+      const sideInput = document.getElementById('sidebar-search-input') as HTMLInputElement | null
+      if (sideInput && window.innerWidth >= 768) {
+        sideInput.focus()
+        sideInput.select()
+        return
+      }
+      void router.push('/search').then(() => {
+        setTimeout(() => document.querySelector<HTMLInputElement>('.searchbar input')?.focus(), 50)
+      })
+    },
+    toggleHelp: () => {
+      ui.shortcutsOpen = !ui.shortcutsOpen
+    },
+    escape: () => {
+      if (ui.contextMenu || ui.sheet) return closeMenus()
+      if (ui.shortcutsOpen) { ui.shortcutsOpen = false; return }
+      if (player.expanded) { player.expanded = false; return }
+      if (ui.rightPanel) setRightPanel(null)
+    },
+  })
+}
+
 onMounted(() => {
   initNetworkMonitor(() => {
     if (lib.usingOfflineSnapshot || !lib.tracks.length) void lib.refresh({ notify: true })
   })
+  window.addEventListener('keydown', onKeyDown)
   void lib.refresh()
+})
+
+onBeforeUnmount(() => {
+  window.removeEventListener('keydown', onKeyDown)
 })
 </script>
 
 <template>
-  <div class="skin-glow" />
+  <a href="#main-content" class="skip-link">跳至主内容</a>
+  <div class="skin-glow" aria-hidden="true" />
   <DesktopSidebar />
-  <main class="app-main">
-    <div v-if="!isOnline" class="net-banner offline" role="status">
+  <main id="main-content" class="app-main" :class="{ 'has-rpanel': !!ui.rightPanel }" tabindex="-1">
+    <div v-if="!isOnline" class="net-banner offline" role="status" aria-live="polite">
       <span>当前处于离线模式 · 可播放已下载与本机音乐</span>
       <RouterLink to="/collection/offline" class="net-act">查看已下载</RouterLink>
     </div>
-    <div v-else-if="lib.usingOfflineSnapshot" class="net-banner warn" role="status">
+    <div v-else-if="lib.usingOfflineSnapshot" class="net-banner warn" role="status" aria-live="polite">
       <span>网络波动，当前展示本地缓存曲库目录</span>
       <button class="net-act" @click="lib.refresh({ notify: true })">重新同步</button>
     </div>
@@ -35,10 +121,13 @@ onMounted(() => {
       <Transition name="fade" mode="out-in"><component :is="Component" /></Transition>
     </RouterView>
   </main>
+  <RightPanel />
   <MiniPlayer />
   <TabBar />
   <NowPlaying />
   <ActionSheet />
+  <ContextMenu />
+  <ShortcutsModal />
 </template>
 
 <style scoped>
@@ -70,10 +159,10 @@ onMounted(() => {
   white-space: nowrap;
   text-decoration: none;
 }
-@media (max-width: 899px) {
+@media (max-width: 767px) {
   .net-banner { margin: calc(env(safe-area-inset-top) + 8px) 20px 0; }
 }
-@media (min-width: 900px) {
-  .net-banner { margin: 14px 36px 0; }
+@media (min-width: 768px) {
+  .net-banner { margin: 14px 32px 0; }
 }
 </style>

@@ -120,7 +120,7 @@ async function wipeCache() {
       <label class="cell"><span>导入备份（自动合并去重）</span><Icon name="plus" :size="18" /><input type="file" accept=".json,application/json" hidden @change="importData" /></label>
     </div>
 
-    <p class="about">星音电台 · Ayer StarRadio Web v0.2.1<br />Vue 3 · 原生 Apple Music 风格</p>
+    <p class="about">星音电台 · Ayer StarRadio Web v0.2.2<br />Vue 3 · 原生 Apple Music 风格</p>
   </div>
 </template>
 

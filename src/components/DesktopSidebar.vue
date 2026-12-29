@@ -1,9 +1,14 @@
 <script setup lang="ts">
+import { ref } from 'vue'
+import { useRouter } from 'vue-router'
 import { useLibrary } from '../stores/library'
-import { toast } from '../ui'
+import { playlistMenu } from '../actions'
+import { toast, ui } from '../ui'
 import Icon from './Icon.vue'
 
+const router = useRouter()
 const lib = useLibrary()
+const quickQ = ref('')
 
 const mainNav = [
   { to: '/', label: '主页', icon: 'home', exact: true },
@@ -21,6 +26,11 @@ const libNav = [
   { to: '/collection/local', label: '本机音乐', icon: 'folder' },
 ]
 
+function submitSearch() {
+  const q = quickQ.value.trim()
+  void router.push(q ? { path: '/search', query: { q } } : { path: '/search' })
+}
+
 function newPl() {
   const n = prompt('新歌单名称')
   if (n) { lib.createPlaylist(n); toast('已创建歌单') }
@@ -35,7 +45,7 @@ async function quickImport(e: Event) {
 </script>
 
 <template>
-  <aside class="sidebar glass">
+  <aside class="sidebar glass" aria-label="主导航">
     <RouterLink to="/" class="brand">
       <img :src="'./icon.svg'" alt="" class="brand-icon" />
       <div>
@@ -44,7 +54,18 @@ async function quickImport(e: Event) {
       </div>
     </RouterLink>
 
-    <div class="nav-scroll">
+    <form class="side-search" role="search" @submit.prevent="submitSearch">
+      <Icon name="search" :size="15" class="ss-ic" />
+      <input
+        id="sidebar-search-input"
+        v-model="quickQ"
+        type="search"
+        placeholder="搜索 ( / )"
+        aria-label="快捷搜索曲库"
+      />
+    </form>
+
+    <nav class="nav-scroll" aria-label="站点导航">
       <div class="nav-sec">
         <RouterLink
           v-for="item in mainNav"
@@ -73,7 +94,13 @@ async function quickImport(e: Event) {
         <button class="add-pl" aria-label="新建歌单" title="新建歌单" @click="newPl"><Icon name="plus" :size="15" /></button>
       </div>
       <div class="nav-sec">
-        <RouterLink v-for="pl in lib.playlists" :key="pl.id" :to="`/collection/playlist/${pl.id}`" class="slink">
+        <RouterLink
+          v-for="pl in lib.playlists"
+          :key="pl.id"
+          :to="`/collection/playlist/${pl.id}`"
+          class="slink"
+          @contextmenu.prevent="playlistMenu(pl, $event)"
+        >
           <Icon name="list" :size="18" class="sicon" />
           <span>{{ pl.name }}</span>
           <small class="badge">{{ pl.trackIds.length }}</small>
@@ -83,14 +110,19 @@ async function quickImport(e: Event) {
           <span>新建歌单…</span>
         </button>
       </div>
-    </div>
+    </nav>
 
     <div class="side-foot">
-      <label class="slink">
+      <label class="slink" tabindex="0" @keydown.enter.prevent="($event.currentTarget as HTMLElement).click()">
         <Icon name="folder" :size="18" class="sicon" />
         <span>导入本地音乐</span>
         <input type="file" multiple accept="audio/*,.mp3,.flac,.wav,.m4a,.ogg,.aac,.opus,.lrc" hidden @change="quickImport" />
       </label>
+      <button class="slink" @click="ui.shortcutsOpen = true">
+        <Icon name="sliders" :size="18" class="sicon" />
+        <span>快捷键</span>
+        <kbd class="kbd-hint">?</kbd>
+      </button>
       <RouterLink to="/settings" class="slink">
         <Icon name="gear" :size="18" class="sicon" />
         <span>设置与皮肤</span>
@@ -103,7 +135,7 @@ async function quickImport(e: Event) {
 .sidebar {
   display: none;
 }
-@media (min-width: 900px) {
+@media (min-width: 768px) and (min-height: 521px) {
   .sidebar {
     position: fixed;
     top: 0;
@@ -113,7 +145,7 @@ async function quickImport(e: Event) {
     z-index: 42;
     display: flex;
     flex-direction: column;
-    padding: 18px 12px 14px;
+    padding: 16px 12px 14px;
     border-right: .5px solid var(--sep);
     box-shadow: none;
   }
@@ -122,8 +154,9 @@ async function quickImport(e: Event) {
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 4px 10px 16px;
+  padding: 4px 10px 12px;
   text-decoration: none;
+  border-radius: 10px;
 }
 .brand-icon {
   width: 34px;
@@ -132,6 +165,27 @@ async function quickImport(e: Event) {
 }
 .brand-name { font-weight: 700; font-size: 16px; line-height: 1.2; }
 .brand-sub { font-size: 11px; color: var(--label-2); }
+.side-search {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0 2px 10px;
+  padding: 7px 10px;
+  border-radius: 9px;
+  background: var(--fill);
+  color: var(--label-2);
+}
+.side-search input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  font-size: 13px;
+  color: var(--label);
+  outline: none;
+}
+.ss-ic { flex: none; }
 .nav-scroll {
   flex: 1;
   overflow-y: auto;
@@ -139,7 +193,7 @@ async function quickImport(e: Event) {
 }
 .nav-sec { display: flex; flex-direction: column; gap: 2px; }
 .nav-label {
-  margin: 16px 10px 6px;
+  margin: 14px 10px 6px;
   font-size: 11px;
   font-weight: 700;
   color: var(--label-2);
@@ -147,7 +201,7 @@ async function quickImport(e: Event) {
   text-transform: uppercase;
 }
 .row-between { display: flex; align-items: center; justify-content: space-between; }
-.add-pl { color: var(--accent); display: grid; place-items: center; padding: 2px; border-radius: 5px; }
+.add-pl { color: var(--accent); display: grid; place-items: center; padding: 3px; border-radius: 5px; }
 .add-pl:hover { background: var(--fill); }
 .slink {
   display: flex;
@@ -173,6 +227,14 @@ async function quickImport(e: Event) {
 }
 .slink.muted { color: var(--label-2); }
 .badge { font-size: 12px; color: var(--label-2); font-variant-numeric: tabular-nums; }
+.kbd-hint {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px;
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: var(--fill);
+  color: var(--label-2);
+}
 .side-foot {
   padding-top: 10px;
   margin-top: 8px;

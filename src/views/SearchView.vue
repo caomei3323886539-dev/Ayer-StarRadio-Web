@@ -1,12 +1,15 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import { useLibrary } from '../stores/library'
 import Artwork from '../components/Artwork.vue'
 import TrackRow from '../components/TrackRow.vue'
 import Icon from '../components/Icon.vue'
 
+const route = useRoute()
 const lib = useLibrary()
-const q = ref('')
+const q = ref(String(route.query.q || ''))
+watch(() => route.query.q, (v) => { if (typeof v === 'string') q.value = v })
 const norm = (s: string) => s.toLowerCase().normalize('NFKC')
 
 const results = computed(() => {

@@ -10,7 +10,7 @@ function run(fn: () => void) { ui.sheet = null; setTimeout(fn, 0) }
     <div v-if="ui.sheet" class="backdrop" @click="ui.sheet = null" />
   </Transition>
   <Transition name="up">
-    <div v-if="ui.sheet" class="sheet">
+    <div v-if="ui.sheet" class="sheet" role="dialog" aria-modal="true" :aria-label="ui.sheet.track?.title || ui.sheet.title || '操作菜单'">
       <div class="group">
         <div v-if="ui.sheet.track" class="head">
           <Artwork :src="ui.sheet.track.coverUrl" style="width: 48px" :radius="6" />
@@ -24,7 +24,7 @@ function run(fn: () => void) { ui.sheet = null; setTimeout(fn, 0) }
       <button class="group cancel" @click="ui.sheet = null">取消</button>
     </div>
   </Transition>
-  <Transition name="fade"><div v-if="ui.toast" class="toast glass">{{ ui.toast }}</div></Transition>
+  <Transition name="fade"><div v-if="ui.toast" class="toast glass" role="status" aria-live="polite">{{ ui.toast }}</div></Transition>
 </template>
 
 <style scoped>

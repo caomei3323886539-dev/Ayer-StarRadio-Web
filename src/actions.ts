@@ -1,11 +1,20 @@
 import type { Track } from './lib/catalog'
-import { useLibrary } from './stores/library'
+import { useLibrary, type Playlist } from './stores/library'
 import { usePlayer } from './stores/player'
-import { openSheet, toast, type SheetAction } from './ui'
+import { openContextMenu, openSheet, toast, type MenuPayload, type SheetAction } from './ui'
 import router from './router'
 
-/** 单曲长按/更多菜单 */
-export function trackMenu(t: Track, opts: { playlistId?: string } = {}) {
+/** 根据触发方式决定展示桌面鼠标右键菜单还是移动端底部 ActionSheet */
+function presentMenu(payload: MenuPayload, event?: MouseEvent) {
+  if (event && event.type === 'contextmenu') {
+    openContextMenu(event.clientX, event.clientY, payload)
+  } else {
+    openSheet(payload)
+  }
+}
+
+/** 单曲右键 / 更多菜单 */
+export function trackMenu(t: Track, opts: { playlistId?: string; queueIndex?: number; event?: MouseEvent } = {}) {
   const lib = useLibrary()
   const player = usePlayer()
   const isLocal = t.id.startsWith('local:')
@@ -48,13 +57,35 @@ export function trackMenu(t: Track, opts: { playlistId?: string } = {}) {
     { label: '分享歌曲', icon: 'share', run: () => share(t) },
   )
 
+  if (opts.queueIndex != null && opts.queueIndex !== player.index) {
+    actions.push({
+      label: '从待播清单移除',
+      icon: 'close',
+      danger: true,
+      run: () => { player.removeFromQueue(opts.queueIndex!); toast('已从待播清单移除') },
+    })
+  }
   if (opts.playlistId) {
     actions.push({ label: '从歌单中移除', icon: 'trash', danger: true, run: () => lib.removeFromPlaylist(opts.playlistId!, t.id) })
   }
   if (isLocal) {
     actions.push({ label: '从本机音乐移除', icon: 'trash', danger: true, run: async () => { await lib.removeLocal(t.id); toast('已从本机音乐移除') } })
   }
-  openSheet({ track: t, actions })
+  presentMenu({ track: t, actions }, opts.event)
+}
+
+/** 侧边栏 / 列表歌单右键菜单 */
+export function playlistMenu(pl: Playlist, event?: MouseEvent) {
+  const lib = useLibrary()
+  const player = usePlayer()
+  const tracks = lib.pick(pl.trackIds)
+  const actions: SheetAction[] = [
+    { label: '播放歌单', icon: 'play', run: () => { if (tracks.length) player.playList(tracks, 0, { shuffle: false }); else toast('歌单为空') } },
+    { label: '随机播放', icon: 'shuffle', run: () => { if (tracks.length) player.playList(tracks, 0, { shuffle: true }); else toast('歌单为空') } },
+    { label: '重命名歌单', icon: 'list', run: () => { const n = prompt('歌单名称', pl.name); if (n) lib.renamePlaylist(pl.id, n) } },
+    { label: '删除歌单', icon: 'trash', danger: true, run: () => { if (confirm(`删除「${pl.name}」？`)) lib.deletePlaylist(pl.id) } },
+  ]
+  presentMenu({ title: pl.name, subtitle: `${pl.trackIds.length} 首歌曲`, actions }, event)
 }
 
 export function playlistPicker(t: Track) {

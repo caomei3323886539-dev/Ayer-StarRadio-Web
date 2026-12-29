@@ -98,7 +98,7 @@ const currentPresetName = computed(() => PRESETS.find((x) => x.id === p.preset)?
 
 <template>
   <Transition name="np">
-    <div v-if="p.expanded && p.current" class="np" :style="{ transform: dragY ? `translateY(${dragY}px)` : undefined }" @touchstart="ts" @touchmove="tm" @touchend="te">
+    <div v-if="p.expanded && p.current" class="np" role="dialog" aria-modal="true" :aria-label="`正在播放：${p.current.title}`" :style="{ transform: dragY ? `translateY(${dragY}px)` : undefined }" @touchstart="ts" @touchmove="tm" @touchend="te">
       <div class="np-bg" :style="{ backgroundImage: p.current.coverUrl ? `url(${p.current.coverUrl})` : undefined }" />
       <div class="np-inner">
         <div class="np-top">
@@ -289,4 +289,27 @@ input[type=range]::-moz-range-thumb { width: 0; height: 0; border: 0; }
 .txt { font-weight: 700; font-size: 13px; }
 .np-enter-active, .np-leave-active { transition: transform .45s cubic-bezier(.2,.9,.25,1); }
 .np-enter-from, .np-leave-to { transform: translateY(100%); }
+
+/* 手机横屏 / 矮屏双栏自适应布局：左封面/黑胶，右控制或歌词队列 */
+@media (max-height: 560px) and (orientation: landscape) {
+  .np-inner {
+    max-width: 920px;
+    display: grid;
+    grid-template-columns: minmax(210px, 42%) 1fr;
+    grid-template-rows: auto auto auto auto auto auto;
+    column-gap: 28px;
+    align-items: center;
+    padding: 8px max(24px, env(safe-area-inset-right)) 10px max(24px, env(safe-area-inset-left));
+  }
+  .np-top { grid-column: 1 / -1; flex-direction: row; justify-content: space-between; }
+  .stage { grid-column: 1; grid-row: 2 / 7; height: 100%; justify-content: center; }
+  .stage.lyrics, .stage.queue { grid-column: 1 / -1; grid-row: 2 / 6; }
+  .big-art { max-width: 240px; }
+  .err-bar { grid-column: 2; margin-top: 0; }
+  .info { grid-column: 2; margin-top: 0; }
+  .scrub { grid-column: 2; margin-top: 6px; }
+  .controls { grid-column: 2; margin: 6px 0; }
+  .volume { grid-column: 2; }
+  .bottom { grid-column: 2; margin-top: 6px; }
+}
 </style>

@@ -2,6 +2,7 @@
 import { computed } from 'vue'
 import { useLibrary } from '../stores/library'
 import { usePlayer } from '../stores/player'
+import { trackMenu } from '../actions'
 import Artwork from '../components/Artwork.vue'
 import Icon from '../components/Icon.vue'
 
@@ -30,20 +31,20 @@ const greeting = computed(() => { const h = new Date().getHours(); return h < 6 
     </div>
 
     <template v-if="hero">
-      <section class="hero" @click="player.playList(lib.allTracks, 0, { shuffle: true })">
+      <section class="hero" role="button" tabindex="0" aria-label="随机播放艾耶尔大陆电台" @click="player.playList(lib.allTracks, 0, { shuffle: true })" @keydown.enter.prevent="player.playList(lib.allTracks, 0, { shuffle: true })">
         <Artwork :src="hero.coverUrl" class="hero-art" :radius="14" />
         <div class="hero-txt">
           <div class="eyebrow light">星音电台 · 精选</div>
           <h2>艾耶尔大陆电台</h2>
           <p>{{ lib.allTracks.length }} 首曲目 · 随机播放</p>
         </div>
-        <span class="hero-play"><Icon name="play" :size="22" /></span>
+        <span class="hero-play" aria-hidden="true"><Icon name="play" :size="22" /></span>
       </section>
 
       <section v-if="recent.length">
         <RouterLink to="/collection/recents" class="sec-link"><h3 class="sec">最近播放 <Icon name="chevronRight" :size="18" /></h3></RouterLink>
         <div class="shelf">
-          <button v-for="t in recent" :key="t.id" class="card" @click="player.playList(recent, recent.indexOf(t))">
+          <button v-for="t in recent" :key="t.id" class="card" @click="player.playList(recent, recent.indexOf(t))" @contextmenu.prevent="trackMenu(t, { event: $event })">
             <Artwork :src="t.coverUrl" /><div class="ct">{{ t.title }}</div><div class="cs">{{ t.artist }}</div>
           </button>
         </div>
@@ -52,7 +53,7 @@ const greeting = computed(() => { const h = new Date().getHours(); return h < 6 
       <section v-if="latest.length">
         <h3 class="sec">最新上架</h3>
         <div class="shelf">
-          <button v-for="(t, i) in latest" :key="t.id" class="card" @click="player.playList(latest, i)">
+          <button v-for="(t, i) in latest" :key="t.id" class="card" @click="player.playList(latest, i)" @contextmenu.prevent="trackMenu(t, { event: $event })">
             <Artwork :src="t.coverUrl" /><div class="ct">{{ t.title }}</div><div class="cs">{{ t.album || t.artist }}</div>
           </button>
         </div>

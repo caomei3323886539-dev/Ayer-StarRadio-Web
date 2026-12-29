@@ -13,12 +13,22 @@ const play = () => player.playList(props.list, props.index)
 </script>
 
 <template>
-  <div class="row" :class="{ active: player.current?.id === track.id }" @click="play" @contextmenu.prevent="trackMenu(track, { playlistId })">
+  <div
+    class="row"
+    :class="{ active: player.current?.id === track.id }"
+    role="button"
+    tabindex="0"
+    :aria-label="`播放 ${track.title} - ${track.artist}`"
+    @click="play"
+    @keydown.enter.prevent="play"
+    @keydown.space.prevent="play"
+    @contextmenu.prevent="trackMenu(track, { playlistId, event: $event })"
+  >
     <span v-if="number" class="num">{{ index + 1 }}</span>
     <Artwork v-else :src="track.coverUrl" class="thumb" :radius="6" />
     <div class="meta">
       <div class="title">
-        <span v-if="player.current?.id === track.id" class="eq" :class="{ on: player.playing }"><i /><i /><i /></span>
+        <span v-if="player.current?.id === track.id" class="eq" :class="{ on: player.playing }" aria-hidden="true"><i /><i /><i /></span>
         {{ track.title }}
         <span v-if="track.id.startsWith('local:')" class="tag">本机</span>
       </div>
@@ -28,14 +38,17 @@ const play = () => player.playList(props.list, props.index)
     <span v-else-if="lib.isOffline(track.id) && !track.id.startsWith('local:')" class="dl-badge" title="已离线缓存">
       <Icon name="downloaded" :size="16" />
     </span>
-    <button class="icon-btn more" aria-label="更多" @click.stop="trackMenu(track, { playlistId })"><Icon name="more" /></button>
+    <button class="icon-btn more" :aria-label="`${track.title} 更多操作`" @click.stop="trackMenu(track, { playlistId })">
+      <Icon name="more" />
+    </button>
   </div>
 </template>
 
 <style scoped>
-.row { display: flex; align-items: center; gap: 12px; padding: 6px 0; cursor: pointer; position: relative; }
-.row::after { content: ''; position: absolute; left: 60px; right: 0; bottom: 0; border-bottom: .5px solid var(--sep); }
-.row:active { opacity: .6; }
+.row { display: flex; align-items: center; gap: 12px; padding: 6px 4px; border-radius: 8px; cursor: pointer; position: relative; }
+.row:hover { background: var(--fill); }
+.row::after { content: ''; position: absolute; left: 60px; right: 4px; bottom: 0; border-bottom: .5px solid var(--sep); }
+.row:active { opacity: .7; }
 .thumb { width: 48px; flex: none; }
 .num { width: 48px; text-align: center; color: var(--label-2); font-variant-numeric: tabular-nums; }
 .meta { flex: 1; min-width: 0; }
