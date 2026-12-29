@@ -2,6 +2,7 @@ import { defineStore } from 'pinia'
 import { computed, ref, watch } from 'vue'
 import { loadCatalog, type Track } from '../lib/catalog'
 import * as off from '../lib/offline'
+import { toast } from '../ui'
 
 export interface Playlist {
   id: string
@@ -105,29 +106,39 @@ export const useLibrary = defineStore('library', () => {
     localTracks.value = localTracks.value.filter((t) => t.id !== id)
   }
 
-  async function refresh() {
+  const usingOfflineSnapshot = ref(false)
+
+  async function refresh(opts: { notify?: boolean } = {}): Promise<boolean> {
     loading.value = true
     error.value = null
     off.loadLocalTracks().then((l) => (localTracks.value = l)).catch(() => {})
+    let syncedOnline = false
     try {
       try {
         tracks.value = await loadCatalog()
         localStorage.setItem(KEY + ':catalog', JSON.stringify(tracks.value))
+        usingOfflineSnapshot.value = false
+        syncedOnline = true
       } catch (e) {
-        // 断网：使用上次的曲库快照，配合离线缓存播放
+        // 断网或源不可达：回退上次的曲库快照并明确提示用户
         const snap = localStorage.getItem(KEY + ':catalog')
         if (!snap) throw e
         tracks.value = JSON.parse(snap)
+        usingOfflineSnapshot.value = true
+        toast('网络异常，当前展示本地缓存曲库')
       }
-      syncOffline()
+      void syncOffline()
       const ids = tracks.value.map((t) => t.id)
       if (knownIds.value === null) knownIds.value = ids
       else newIds.value = ids.filter((id) => !knownIds.value!.includes(id))
+      if (opts.notify && syncedOnline) toast('线上曲库已同步')
     } catch (e) {
-      error.value = (e as Error).message || '网络异常'
+      error.value = (e as Error).message || '网络连接异常，无法加载曲库'
+      if (opts.notify) toast('网络异常，曲库同步失败')
     } finally {
       loading.value = false
     }
+    return syncedOnline
   }
   function dismissNew() {
     knownIds.value = tracks.value.map((t) => t.id)
@@ -187,7 +198,7 @@ export const useLibrary = defineStore('library', () => {
   }
 
   return {
-    localTracks, allTracks, offlineIds, progress, isOffline, download, downloadAll, removeDownload, clearDownloads, importLocal, removeLocal,
+    localTracks, allTracks, offlineIds, progress, usingOfflineSnapshot, isOffline, download, downloadAll, removeDownload, clearDownloads, importLocal, removeLocal,
     tracks, loading, error, favorites, playlists, recents, newIds, albums, artists,
     get, pick, refresh, dismissNew, isFav, toggleFav, addRecent,
     createPlaylist, addToPlaylist, removeFromPlaylist, renamePlaylist, deletePlaylist, exportJson, importJson,

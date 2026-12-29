@@ -115,12 +115,12 @@ async function wipeCache() {
 
     <h4 class="gh">曲库与备份互通</h4>
     <div class="group">
-      <button class="cell" @click="lib.refresh().then(() => { refreshCacheSize(); toast('曲库已同步') })"><span>同步线上曲库</span><span class="val">{{ lib.tracks.length }} 首</span></button>
+      <button class="cell" @click="lib.refresh({ notify: true }).then(() => refreshCacheSize())"><span>同步线上曲库</span><span class="val">{{ lib.tracks.length }} 首</span></button>
       <button class="cell" @click="exportData"><span>导出收藏与歌单备份（JSON）</span><Icon name="share" :size="18" /></button>
       <label class="cell"><span>导入备份（自动合并去重）</span><Icon name="plus" :size="18" /><input type="file" accept=".json,application/json" hidden @change="importData" /></label>
     </div>
 
-    <p class="about">星音电台 · Ayer StarRadio Web v0.2.0<br />Vue 3 · 原生 Apple Music 风格</p>
+    <p class="about">星音电台 · Ayer StarRadio Web v0.2.1<br />Vue 3 · 原生 Apple Music 风格</p>
   </div>
 </template>
 

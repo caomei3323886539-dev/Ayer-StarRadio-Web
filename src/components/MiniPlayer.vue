@@ -28,7 +28,8 @@ function onSeek(e: Event) {
       <Artwork :src="p.current.coverUrl" class="mart" :radius="6" />
       <div class="mmeta">
         <div class="mtitle">{{ p.current.title }}</div>
-        <div class="msub">{{ p.current.artist }}<template v-if="p.current.album"> — {{ p.current.album }}</template></div>
+        <div v-if="p.playError" class="merr" role="alert">{{ p.playError }} · 点击重试</div>
+        <div v-else class="msub">{{ p.current.artist }}<template v-if="p.current.album"> — {{ p.current.album }}</template></div>
         <div class="desk-only desk-scrub" @click.stop>
           <span>{{ fmtTime(p.time) }}</span>
           <input
@@ -95,6 +96,7 @@ function onSeek(e: Event) {
 .mart { width: 44px; flex: none; box-shadow: 0 2px 8px #0003; }
 .mmeta { flex: 1; min-width: 0; }
 .mtitle { font-size: 15px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.merr { font-size: 12px; color: #ff3b30; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .msub { display: none; font-size: 12px; color: var(--label-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .mob-btns { display: flex; align-items: center; gap: 2px; }
 .mprog { position: absolute; left: 0; bottom: 0; height: 2px; background: var(--accent); transition: width .25s linear; }

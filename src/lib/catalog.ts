@@ -1,6 +1,6 @@
 /**
  * 曲库：与 Android 端一致，读取 Ayer-StarRadio 仓库 pages/radio-static-v2 分支的 data/tracks.json。
- * 目录同步走低缓存实时源，资源走多 CDN 自动优选。
+ * 目录同步走低缓存实时源，资源走多 CDN 自动优选与故障转移。
  */
 export interface Track {
   id: string
@@ -36,20 +36,30 @@ export const ASSET_BASES = [
 
 let assetBase = ASSET_BASES[0]
 
-function pathOf(v: unknown): string | null {
+export function pathOf(v: unknown): string | null {
   if (!v) return null
   if (typeof v === 'string') return v.trim() || null
   if (typeof v === 'object') {
     const o = v as Record<string, unknown>
-    for (const k of ['path', 'url', 'src']) if (typeof o[k] === 'string' && o[k]) return o[k] as string
+    for (const k of ['path', 'url', 'src']) if (typeof o[k] === 'string' && (o[k] as string).trim()) return (o[k] as string).trim()
   }
   return null
 }
 
-export function resolveAsset(p: string | null): string | null {
+export function resolveAsset(p: string | null, base = assetBase): string | null {
   if (!p) return null
   if (/^(https?:|blob:|data:)/.test(p)) return p
-  return assetBase + p.replace(/^\.?\//, '')
+  return base + p.replace(/^\.?\//, '')
+}
+
+/** 根据当前音频地址生成多 CDN 故障转移候选列表（保持当前地址在首位） */
+export function candidateAssetUrls(url: string): string[] {
+  if (!url || /^(blob:|data:)/.test(url)) return url ? [url] : []
+  const matchedBase = [...ASSET_BASES, ...CATALOG_BASES].find((b) => url.startsWith(b))
+  if (!matchedBase) return [url]
+  const rel = url.slice(matchedBase.length).replace(/^\.?\//, '')
+  const all = [url, ...ASSET_BASES.map((b) => b + rel)]
+  return [...new Set(all)]
 }
 
 async function fetchWithTimeout(url: string, ms = 8000) {
@@ -71,7 +81,7 @@ export async function loadCatalog(): Promise<Track[]> {
       const r = await fetchWithTimeout(base + 'data/tracks.json')
       const json = await r.json()
       if (ASSET_BASES.includes(base)) assetBase = base
-      return normalize(json)
+      return normalizeCatalog(json, assetBase)
     } catch (e) {
       lastErr = e
     }
@@ -80,7 +90,7 @@ export async function loadCatalog(): Promise<Track[]> {
 }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-function normalize(json: any): Track[] {
+export function normalizeCatalog(json: any, base = assetBase): Track[] {
   const list: any[] = Array.isArray(json) ? json : json?.tracks ?? []
   return list
     .filter((t) => t && t.published !== false)
@@ -89,14 +99,14 @@ function normalize(json: any): Track[] {
       const audio = pathOf(t.audio) || t.audio_url
       if (!id || !audio) return null
       return {
-        id,
+        id: String(id),
         title: t.title || '未命名',
         artist: t.artist || '未知艺人',
         album: t.album || t.title || '',
-        audioUrl: resolveAsset(audio)!,
-        coverUrl: resolveAsset(pathOf(t.cover) || t.cover_url || null),
+        audioUrl: resolveAsset(audio, base)!,
+        coverUrl: resolveAsset(pathOf(t.cover) || t.cover_url || null, base),
         lyrics: typeof t.lyrics === 'string' ? t.lyrics : '',
-        lyricsUrl: t.lyrics_url || t.lrc_url || null,
+        lyricsUrl: resolveAsset(t.lyrics_url || t.lrc_url || null, base),
         publishedAt: t.published_at ?? null,
         updatedAt: t.updated_at ?? null,
       } as Track

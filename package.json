@@ -1,10 +1,12 @@
 {
   "name": "ayer-starradio-web",
   "private": true,
-  "version": "0.0.0",
+  "version": "0.2.1",
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "test": "vitest run",
+    "test:watch": "vitest",
     "build": "vue-tsc -b && vite build",
     "preview": "vite preview"
   },
@@ -18,8 +20,10 @@
     "@types/node": "^26.6.12",
     "@vitejs/plugin-vue": "^6.1.2",
     "@vue/tsconfig": "^0.9.1",
+    "happy-dom": "^20.8.9",
     "typescript": "~6.0.3",
     "vite": "^8.4.5",
+    "vitest": "^4.1.2",
     "vue-tsc": "^3.4.3"
   }
 }

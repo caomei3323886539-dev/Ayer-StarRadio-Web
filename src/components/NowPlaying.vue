@@ -153,19 +153,25 @@ const currentPresetName = computed(() => PRESETS.find((x) => x.id === p.preset)?
 
             <div v-else class="queue">
               <div class="qhead">
-                <b>待播清单</b>
+                <b>待播清单 ({{ p.upNextEntries.length }})</b>
                 <span>
                   <button class="pill" :class="{ on: p.shuffle }" aria-label="随机播放" @click="p.toggleShuffle()"><Icon name="shuffle" :size="18" /></button>
                   <button class="pill" :class="{ on: p.repeat !== 'off' }" aria-label="循环模式" @click="p.cycleRepeat()"><Icon name="repeat" :size="18" /><sup v-if="p.repeat === 'one'">1</sup></button>
                 </span>
               </div>
-              <div v-for="(t, i) in p.upNext" :key="t.id + i" class="qrow" @click="p.jumpTo(t)">
-                <Artwork :src="t.coverUrl" style="width: 40px" :radius="4" />
-                <div class="cm"><div class="ct">{{ t.title }}</div><div class="ca">{{ t.artist }}</div></div>
+              <div v-for="entry in p.upNextEntries" :key="entry.queueIndex" class="qrow" @click="p.jumpToQueueIndex(entry.queueIndex)">
+                <Artwork :src="entry.track.coverUrl" style="width: 40px" :radius="4" />
+                <div class="cm"><div class="ct">{{ entry.track.title }}</div><div class="ca">{{ entry.track.artist }}</div></div>
+                <button class="icon-btn qdel" aria-label="从待播清单移除" @click.stop="p.removeFromQueue(entry.queueIndex)"><Icon name="close" :size="16" /></button>
               </div>
-              <p v-if="!p.upNext.length" class="nolyric" style="font-size: 15px">队列已到末尾</p>
+              <p v-if="!p.upNextEntries.length" class="nolyric" style="font-size: 15px">队列已到末尾</p>
             </div>
           </template>
+        </div>
+
+        <div v-if="p.playError" class="err-bar" role="alert">
+          <span>{{ p.playError }}</span>
+          <button class="err-retry" @click="p.retry()">重试</button>
         </div>
 
         <div v-if="panel === 'art'" class="info">
@@ -184,7 +190,8 @@ const currentPresetName = computed(() => PRESETS.find((x) => x.id === p.preset)?
           <input type="range" min="0" :max="p.duration || 0" step="0.1" :value="shown" :style="{ '--pct': (p.duration ? (shown / p.duration) * 100 : 0) + '%' }" @input="onScrub" @change="endScrub" />
           <div class="times">
             <span>{{ fmtTime(shown) }}</span>
-            <span v-if="p.preset !== 'standard'" class="fx-badge">{{ currentPresetName }}</span>
+            <span v-if="p.buffering" class="fx-badge">缓冲中…</span>
+            <span v-else-if="p.preset !== 'standard'" class="fx-badge">{{ currentPresetName }}</span>
             <span>-{{ fmtTime(p.duration - shown) }}</span>
           </div>
         </div>
@@ -253,6 +260,10 @@ const currentPresetName = computed(() => PRESETS.find((x) => x.id === p.preset)?
 .queue { flex: 1; overflow-y: auto; scrollbar-width: none; }
 .qhead { display: flex; justify-content: space-between; align-items: center; margin: 8px 0; }
 .qrow { display: flex; align-items: center; gap: 12px; padding: 8px 0; cursor: pointer; }
+.qdel { color: #fff8; }
+.qdel:hover { color: #fff; }
+.err-bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 10px; padding: 8px 12px; border-radius: 10px; background: rgba(255, 59, 48, .26); border: 1px solid rgba(255, 105, 97, .5); font-size: 13px; }
+.err-retry { padding: 4px 10px; border-radius: 7px; background: #fff; color: #c92a2a; font-weight: 700; white-space: nowrap; }
 .pill { padding: 6px 10px; border-radius: 8px; background: #fff2; color: #fff; font-size: 13px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; position: relative; }
 .pill + .pill { margin-left: 6px; }
 .pill.on { background: #fffd; color: #000; }
