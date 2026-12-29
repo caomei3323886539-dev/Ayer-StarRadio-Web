@@ -7,6 +7,7 @@ import SettingsView from './views/SettingsView.vue'
 import AlbumView from './views/AlbumView.vue'
 import ArtistView from './views/ArtistView.vue'
 import CollectionView from './views/CollectionView.vue'
+import StatsView from './views/StatsView.vue'
 
 // 静态打包所有视图（总计 < 15KB gzip），确保首次打开后断网也能零延迟访问任意页面
 const router = createRouter({
@@ -18,6 +19,7 @@ const router = createRouter({
     { path: '/library', name: 'library', component: LibraryView },
     { path: '/search', name: 'search', component: SearchView },
     { path: '/settings', name: 'settings', component: SettingsView },
+    { path: '/stats', name: 'stats', component: StatsView },
     { path: '/album/:name', name: 'album', component: AlbumView },
     { path: '/artist/:name', name: 'artist', component: ArtistView },
     { path: '/collection/:kind/:id?', name: 'collection', component: CollectionView },

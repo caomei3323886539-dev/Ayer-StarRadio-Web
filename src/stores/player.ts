@@ -16,8 +16,18 @@ export interface QueueEntry {
   orderPos: number
 }
 
-/** 稳定播放满该时长（毫秒）后再记入「最近播放」，避免播放失败或快速连点切歌污染记录 */
+/** 稳定播放满该时长（毫秒）后再记入「最近播放」与播放统计，避免播放失败或快速连点切歌污染记录 */
 export const RECENT_RECORD_DELAY_MS = 1200
+export const PLAYBACK_STATE_KEY = 'ayer-starradio-web:playback-state'
+
+interface PersistedPlayback {
+  queueIds: string[]
+  order: number[]
+  index: number
+  shuffle: boolean
+  repeat: RepeatMode
+  time: number
+}
 
 export const usePlayer = defineStore('player', () => {
   const lib = useLibrary()
@@ -74,6 +84,31 @@ export const usePlayer = defineStore('player', () => {
   let lyricAbort: AbortController | null = null
   let recentTimer: ReturnType<typeof setTimeout> | undefined
   let recentRecordedSeq = -1
+  let pendingSeekTime: number | null = null
+  let lastSavedAt = 0
+  let lastTimeSample = 0
+  let restoredLoaded = false
+
+  function persistSession(force = false) {
+    const now = Date.now()
+    if (!force && now - lastSavedAt < 2000) return
+    lastSavedAt = now
+    try {
+      if (!queue.value.length || index.value < 0) {
+        localStorage.removeItem(PLAYBACK_STATE_KEY)
+        return
+      }
+      const payload: PersistedPlayback = {
+        queueIds: queue.value.map((t) => t.id),
+        order: order.value,
+        index: index.value,
+        shuffle: shuffle.value,
+        repeat: repeat.value,
+        time: Math.max(0, Math.floor((pendingSeekTime ?? time.value) * 10) / 10),
+      }
+      localStorage.setItem(PLAYBACK_STATE_KEY, JSON.stringify(payload))
+    } catch { /* 忽略配额异常 */ }
+  }
 
   function clearRecentTimer() {
     if (recentTimer !== undefined) {
@@ -91,6 +126,7 @@ export const usePlayer = defineStore('player', () => {
       if (seq === targetSeq && playing.value && current.value?.id === trackId && recentRecordedSeq !== targetSeq) {
         recentRecordedSeq = targetSeq
         lib.addRecent(trackId)
+        lib.recordPlay(trackId)
       }
     }, RECENT_RECORD_DELAY_MS)
   }
@@ -150,22 +186,44 @@ export const usePlayer = defineStore('player', () => {
     return true
   }
 
-  audio.addEventListener('timeupdate', () => (time.value = audio.currentTime))
+  audio.addEventListener('loadedmetadata', () => {
+    duration.value = Number.isFinite(audio.duration) ? audio.duration : 0
+    if (pendingSeekTime != null && pendingSeekTime > 0) {
+      const clamped = duration.value > 0 ? Math.min(pendingSeekTime, Math.max(0, duration.value - 1)) : pendingSeekTime
+      try { audio.currentTime = clamped } catch { /* 忽略 */ }
+      time.value = clamped
+      lastTimeSample = clamped
+      pendingSeekTime = null
+    }
+  })
+  audio.addEventListener('timeupdate', () => {
+    const cur = audio.currentTime
+    if (playing.value && cur > lastTimeSample) {
+      const delta = cur - lastTimeSample
+      if (delta > 0 && delta <= 5) lib.recordListenSeconds(delta)
+    }
+    lastTimeSample = cur
+    time.value = cur
+    persistSession(false)
+  })
   audio.addEventListener('durationchange', () => (duration.value = Number.isFinite(audio.duration) ? audio.duration : 0))
   audio.addEventListener('play', () => {
     playing.value = true
     playError.value = null
+    lastTimeSample = audio.currentTime
   })
   audio.addEventListener('pause', () => {
     playing.value = false
     buffering.value = false
     clearRecentTimer()
+    persistSession(true)
   })
   audio.addEventListener('waiting', () => (buffering.value = true))
   audio.addEventListener('playing', () => {
     playing.value = true
     buffering.value = false
     playError.value = null
+    lastTimeSample = audio.currentTime
     scheduleRecentRecord()
   })
   audio.addEventListener('error', () => {
@@ -181,6 +239,7 @@ export const usePlayer = defineStore('player', () => {
     if (recentRecordedSeq !== seq && current.value && !playError.value) {
       recentRecordedSeq = seq
       lib.addRecent(current.value.id)
+      lib.recordPlay(current.value.id)
     }
     if (sleepEndOfTrack.value) {
       sleepEndOfTrack.value = false
@@ -234,16 +293,19 @@ export const usePlayer = defineStore('player', () => {
     }
   }
 
-  async function start(i: number) {
+  async function start(i: number, opts: { resumeTime?: number; autoplay?: boolean } = {}) {
     const t = queue.value[i]
     if (!t) return
     const my = ++seq
     index.value = i
     clearRecentTimer()
-    time.value = 0
+    const targetResume = opts.resumeTime && opts.resumeTime > 0 ? opts.resumeTime : 0
+    pendingSeekTime = targetResume > 0 ? targetResume : null
+    time.value = targetResume
+    lastTimeSample = targetResume
     duration.value = 0
     playError.value = null
-    buffering.value = true
+    buffering.value = opts.autoplay !== false
 
     // 同步切换歌词与系统媒体卡片，杜绝切歌期间残留上一首歌词
     void loadLyrics(t, my, i)
@@ -251,11 +313,12 @@ export const usePlayer = defineStore('player', () => {
     void extractCoverPalette(t.coverUrl).then((pal) => {
       if (my === seq) coverPalette.value = pal
     })
+    persistSession(true)
 
     if (typeof navigator !== 'undefined' && navigator.onLine === false && !lib.isOffline(t.id)) {
       try { audio.pause() } catch { /* 忽略 */ }
       audio.removeAttribute('src')
-      failPlayback(t, '当前处于离线状态，该歌曲尚未离线缓存')
+      if (opts.autoplay !== false) failPlayback(t, '当前处于离线状态，该歌曲尚未离线缓存')
       return
     }
 
@@ -265,7 +328,7 @@ export const usePlayer = defineStore('player', () => {
       url = await playableUrl(t)
     } catch {
       if (my !== seq) return
-      failPlayback(t, '读取本地音频缓存失败')
+      if (opts.autoplay !== false) failPlayback(t, '读取本地音频缓存失败')
       return
     }
     if (my !== seq) return
@@ -274,11 +337,60 @@ export const usePlayer = defineStore('player', () => {
     candidateIdx = 0
     audio.src = activeCandidates[0] || url
     audio.playbackRate = rate.value
-    await safePlay(my, t)
+    if (targetResume > 0) {
+      try { audio.currentTime = targetResume } catch { /* 待 loadedmetadata 再定位 */ }
+    }
+    if (opts.autoplay !== false) {
+      await safePlay(my, t)
+    } else {
+      buffering.value = false
+    }
+  }
+
+  /** 启动时恢复上次播放队列与播放进度（不强行自动播音，用户点击播放后从上次秒数继续） */
+  function restoreSession(): boolean {
+    if (restoredLoaded || queue.value.length > 0) return false
+    restoredLoaded = true
+    try {
+      const raw = localStorage.getItem(PLAYBACK_STATE_KEY)
+      if (!raw) return false
+      const data = JSON.parse(raw) as Partial<PersistedPlayback>
+      if (!Array.isArray(data.queueIds) || !data.queueIds.length) return false
+
+      const idToNewIdx = new Map<number, number>()
+      const restoredQueue: Track[] = []
+      data.queueIds.forEach((id, oldIdx) => {
+        const found = lib.get(id)
+        if (found) {
+          idToNewIdx.set(oldIdx, restoredQueue.length)
+          restoredQueue.push(found)
+        }
+      })
+      if (!restoredQueue.length) return false
+
+      const mappedIndex = typeof data.index === 'number' ? (idToNewIdx.get(data.index) ?? 0) : 0
+      const mappedOrder = Array.isArray(data.order)
+        ? data.order.map((oldIdx) => idToNewIdx.get(oldIdx)).filter((v): v is number => v !== undefined)
+        : []
+      const completeOrder =
+        mappedOrder.length === restoredQueue.length ? mappedOrder : [...Array(restoredQueue.length).keys()]
+
+      shuffle.value = Boolean(data.shuffle)
+      if (data.repeat === 'off' || data.repeat === 'all' || data.repeat === 'one') repeat.value = data.repeat
+      queue.value = restoredQueue
+      order.value = completeOrder
+      index.value = mappedIndex
+
+      const resumeTime = typeof data.time === 'number' && Number.isFinite(data.time) && data.time > 0 ? data.time : 0
+      void start(mappedIndex, { resumeTime, autoplay: false })
+      return true
+    } catch {
+      return false
+    }
   }
 
   function retry() {
-    if (index.value >= 0) void start(index.value)
+    if (index.value >= 0) void start(index.value, { resumeTime: time.value })
   }
 
   function playList(list: Track[], startAt = 0, opts: { shuffle?: boolean } = {}) {
@@ -301,7 +413,15 @@ export const usePlayer = defineStore('player', () => {
     }
     if (audio.paused) {
       ensureFx()
-      void safePlay(seq, current.value)
+      if (!audio.getAttribute('src')) {
+        void start(index.value, { resumeTime: time.value, autoplay: true })
+      } else {
+        if (pendingSeekTime != null && pendingSeekTime > 0) {
+          try { audio.currentTime = pendingSeekTime } catch { /* 忽略 */ }
+          pendingSeekTime = null
+        }
+        void safePlay(seq, current.value)
+      }
     } else {
       audio.pause()
     }
@@ -327,17 +447,23 @@ export const usePlayer = defineStore('player', () => {
 
   function seek(s: number) {
     if (!Number.isFinite(s)) return
-    audio.currentTime = Math.max(0, s)
-    time.value = audio.currentTime
+    const clamped = Math.max(0, s)
+    pendingSeekTime = null
+    audio.currentTime = clamped
+    time.value = clamped
+    lastTimeSample = clamped
+    persistSession(true)
   }
 
   function toggleShuffle() {
     shuffle.value = !shuffle.value
     buildOrder()
+    persistSession(true)
   }
 
   function cycleRepeat() {
     repeat.value = repeat.value === 'off' ? 'all' : repeat.value === 'all' ? 'one' : 'off'
+    persistSession(true)
   }
 
   function playNext(t: Track) {
@@ -348,12 +474,23 @@ export const usePlayer = defineStore('player', () => {
     const nextOrder = [...order.value]
     nextOrder.splice(pos + 1, 0, newIdx)
     order.value = nextOrder
+    persistSession(true)
   }
 
   function addToQueue(t: Track) {
     if (!current.value) return playList([t])
     queue.value = [...queue.value, t]
     order.value = [...order.value, queue.value.length - 1]
+    persistSession(true)
+  }
+
+  function addManyToQueue(tracks: Track[]) {
+    if (!tracks.length) return
+    if (!current.value) return playList(tracks)
+    const startIdx = queue.value.length
+    queue.value = [...queue.value, ...tracks]
+    order.value = [...order.value, ...tracks.map((_, i) => startIdx + i)]
+    persistSession(true)
   }
 
   function removeFromQueue(queueIdx: number) {
@@ -363,6 +500,7 @@ export const usePlayer = defineStore('player', () => {
     order.value = order.value
       .filter((i) => i !== queueIdx)
       .map((i) => (i > queueIdx ? i - 1 : i))
+    persistSession(true)
   }
 
   function jumpToQueueIndex(queueIdx: number) {
@@ -426,6 +564,7 @@ export const usePlayer = defineStore('player', () => {
     queue, order, index, current, playing, buffering, playError, time, duration, shuffle, repeat, rate, volume, expanded,
     lyrics, coverPalette, upNext, upNextEntries, preset, vinyl, sleepAt, sleepEndOfTrack,
     playList, toggle, retry, next, prev, seek, toggleShuffle, cycleRepeat,
-    playNext, addToQueue, removeFromQueue, jumpToQueueIndex, jumpTo, setSleep,
+    playNext, addToQueue, addManyToQueue, removeFromQueue, jumpToQueueIndex, jumpTo, setSleep,
+    restoreSession, persistSession,
   }
 })

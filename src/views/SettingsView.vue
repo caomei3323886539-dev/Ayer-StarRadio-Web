@@ -5,13 +5,16 @@ import { usePlayer } from '../stores/player'
 import { SKINS, useSettings } from '../stores/settings'
 import { PRESETS } from '../lib/effects'
 import { cacheSize } from '../lib/offline'
+import { validateBackupJson, type BackupConflictStrategy, type BackupValidationResult } from '../lib/backup'
 import { toast } from '../ui'
 import Icon from '../components/Icon.vue'
+import BackupImportModal from '../components/BackupImportModal.vue'
 
 const lib = useLibrary()
 const player = usePlayer()
 const s = useSettings()
 const bytes = ref(0)
+const pendingBackup = ref<BackupValidationResult | null>(null)
 
 async function refreshCacheSize() {
   bytes.value = await cacheSize().catch(() => 0)
@@ -33,9 +36,19 @@ function exportData() {
   URL.revokeObjectURL(a.href)
 }
 async function importData(e: Event) {
-  const f = (e.target as HTMLInputElement).files?.[0]
+  const input = e.target as HTMLInputElement
+  const f = input.files?.[0]
   if (!f) return
-  try { lib.importJson(await f.text()); toast('导入成功，已自动合并去重') } catch { toast('文件格式不正确') }
+  const text = await f.text()
+  input.value = ''
+  pendingBackup.value = validateBackupJson(text, lib.playlists)
+}
+function confirmImport(strategy: BackupConflictStrategy) {
+  if (!pendingBackup.value?.data) return
+  lib.applyValidatedBackup(pendingBackup.value.data, strategy)
+  const label = { merge: '已合并去重', keep_both: '已保留副本导入', overwrite: '已覆盖本地数据' }[strategy]
+  pendingBackup.value = null
+  toast(`备份导入成功（${label}）`)
 }
 async function importLocalMusic(e: Event) {
   const files = (e.target as HTMLInputElement).files
@@ -134,10 +147,17 @@ async function wipeCache() {
     <div class="group">
       <button class="cell" @click="lib.refresh({ notify: true }).then(() => refreshCacheSize())"><span>同步线上曲库</span><span class="val">{{ lib.tracks.length }} 首</span></button>
       <button class="cell" @click="exportData"><span>导出收藏与歌单备份（JSON）</span><Icon name="share" :size="18" /></button>
-      <label class="cell"><span>导入备份（自动合并去重）</span><Icon name="plus" :size="18" /><input type="file" accept=".json,application/json" hidden @change="importData" /></label>
+      <label class="cell"><span>导入备份（支持校验与冲突处理）</span><Icon name="plus" :size="18" /><input type="file" accept=".json,application/json" hidden @change="importData" /></label>
     </div>
 
-    <p class="about">星音电台 · Ayer StarRadio Web v0.3.0<br />Vue 3 · 沉浸式播放与角色主题</p>
+    <p class="about">星音电台 · Ayer StarRadio Web v0.4.0<br />Vue 3 · 曲库与个人资料库升级</p>
+
+    <BackupImportModal
+      v-if="pendingBackup"
+      :result="pendingBackup"
+      @close="pendingBackup = null"
+      @confirm="confirmImport"
+    />
   </div>
 </template>
 

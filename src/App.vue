@@ -98,16 +98,24 @@ function onKeyDown(e: KeyboardEvent) {
   })
 }
 
+function onPageHide() {
+  player.persistSession(true)
+}
+
 onMounted(() => {
   initNetworkMonitor(() => {
     if (lib.usingOfflineSnapshot || !lib.tracks.length) void lib.refresh({ notify: true })
   })
   window.addEventListener('keydown', onKeyDown)
-  void lib.refresh()
+  window.addEventListener('pagehide', onPageHide)
+  void lib.refresh().finally(() => {
+    player.restoreSession()
+  })
 })
 
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', onKeyDown)
+  window.removeEventListener('pagehide', onPageHide)
 })
 </script>
 

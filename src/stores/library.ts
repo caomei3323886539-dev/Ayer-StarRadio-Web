@@ -2,6 +2,7 @@ import { defineStore } from 'pinia'
 import { computed, ref, watch } from 'vue'
 import { loadCatalog, type Track } from '../lib/catalog'
 import * as off from '../lib/offline'
+import { applyBackupPlan, validateBackupJson, type BackupConflictStrategy, type BackupStats, type ParsedBackup } from '../lib/backup'
 import { toast } from '../ui'
 
 export interface Playlist {
@@ -13,12 +14,23 @@ export interface Playlist {
 
 const KEY = 'ayer-starradio-web:library'
 
+function emptyStats(): BackupStats {
+  return { playCounts: {}, listenSeconds: 0, lastPlayedAt: {}, dailySeconds: {} }
+}
+
 function load() {
   try {
     return JSON.parse(localStorage.getItem(KEY) || '{}')
   } catch {
     return {}
   }
+}
+
+function todayKey(date = new Date()): string {
+  const y = date.getFullYear()
+  const m = String(date.getMonth() + 1).padStart(2, '0')
+  const d = String(date.getDate()).padStart(2, '0')
+  return `${y}-${m}-${d}`
 }
 
 export const useLibrary = defineStore('library', () => {
@@ -30,14 +42,30 @@ export const useLibrary = defineStore('library', () => {
   const playlists = ref<Playlist[]>(saved.playlists ?? [])
   const recents = ref<string[]>(saved.recents ?? [])
   const knownIds = ref<string[] | null>(saved.knownIds ?? null)
+  const searchHistory = ref<string[]>(Array.isArray(saved.searchHistory) ? saved.searchHistory : [])
+  const stats = ref<BackupStats>({
+    ...emptyStats(),
+    ...(saved.stats && typeof saved.stats === 'object' ? saved.stats : {}),
+  })
   const newIds = ref<string[]>([])
 
-  watch([favorites, playlists, recents, knownIds], () => {
-    localStorage.setItem(
-      KEY,
-      JSON.stringify({ favorites: favorites.value, playlists: playlists.value, recents: recents.value, knownIds: knownIds.value }),
-    )
-  }, { deep: true })
+  watch(
+    [favorites, playlists, recents, knownIds, searchHistory, stats],
+    () => {
+      localStorage.setItem(
+        KEY,
+        JSON.stringify({
+          favorites: favorites.value,
+          playlists: playlists.value,
+          recents: recents.value,
+          knownIds: knownIds.value,
+          searchHistory: searchHistory.value,
+          stats: stats.value,
+        }),
+      )
+    },
+    { deep: true },
+  )
 
   const localTracks = ref<Track[]>([])
   const offlineIds = ref<string[]>([])
@@ -111,7 +139,7 @@ export const useLibrary = defineStore('library', () => {
   async function refresh(opts: { notify?: boolean } = {}): Promise<boolean> {
     loading.value = true
     error.value = null
-    off.loadLocalTracks().then((l) => (localTracks.value = l)).catch(() => {})
+    await off.loadLocalTracks().then((l) => (localTracks.value = l)).catch(() => {})
     let syncedOnline = false
     try {
       try {
@@ -120,7 +148,6 @@ export const useLibrary = defineStore('library', () => {
         usingOfflineSnapshot.value = false
         syncedOnline = true
       } catch (e) {
-        // 断网或源不可达：回退上次的曲库快照并明确提示用户
         const snap = localStorage.getItem(KEY + ':catalog')
         if (!snap) throw e
         tracks.value = JSON.parse(snap)
@@ -145,6 +172,7 @@ export const useLibrary = defineStore('library', () => {
     newIds.value = []
   }
 
+  // ---- 喜爱、最近播放与个人播放统计 ----
   const isFav = (id: string) => favorites.value.includes(id)
   function toggleFav(id: string) {
     favorites.value = isFav(id) ? favorites.value.filter((x) => x !== id) : [id, ...favorites.value]
@@ -152,9 +180,48 @@ export const useLibrary = defineStore('library', () => {
   function addRecent(id: string) {
     recents.value = [id, ...recents.value.filter((x) => x !== id)].slice(0, 50)
   }
+  function recordPlay(id: string) {
+    stats.value.playCounts[id] = (stats.value.playCounts[id] ?? 0) + 1
+    stats.value.lastPlayedAt[id] = Date.now()
+  }
+  function recordListenSeconds(sec: number) {
+    if (!Number.isFinite(sec) || sec <= 0) return
+    const add = Math.min(sec, 30)
+    stats.value.listenSeconds = Math.round((stats.value.listenSeconds + add) * 10) / 10
+    const day = todayKey()
+    stats.value.dailySeconds[day] = Math.round(((stats.value.dailySeconds[day] ?? 0) + add) * 10) / 10
+  }
+  function getPlayCount(id: string) {
+    return stats.value.playCounts[id] ?? 0
+  }
+  function clearStats() {
+    stats.value = emptyStats()
+  }
 
+  const totalPlays = computed(() => Object.values(stats.value.playCounts).reduce((a, b) => a + b, 0))
+  const topTracks = computed(() =>
+    allTracks.value
+      .map((track) => ({ track, count: stats.value.playCounts[track.id] ?? 0 }))
+      .filter((x) => x.count > 0)
+      .sort((a, b) => b.count - a.count),
+  )
+
+  // ---- 搜索历史 ----
+  function addSearchHistory(term: string) {
+    const clean = term.trim()
+    if (!clean) return
+    searchHistory.value = [clean, ...searchHistory.value.filter((x) => x !== clean)].slice(0, 12)
+  }
+  function removeSearchHistory(term: string) {
+    searchHistory.value = searchHistory.value.filter((x) => x !== term)
+  }
+  function clearSearchHistory() {
+    searchHistory.value = []
+  }
+
+  // ---- 歌单管理、拖动排序与批量管理 ----
   function createPlaylist(name: string, trackIds: string[] = []) {
-    const p = { id: crypto.randomUUID(), name: name.trim() || '新歌单', trackIds, createdAt: Date.now() }
+    const p = { id: crypto.randomUUID(), name: name.trim() || '新歌单', trackIds: [...new Set(trackIds)], createdAt: Date.now() }
     playlists.value.unshift(p)
     return p
   }
@@ -162,9 +229,31 @@ export const useLibrary = defineStore('library', () => {
     const p = playlists.value.find((x) => x.id === pid)
     if (p && !p.trackIds.includes(tid)) p.trackIds.push(tid)
   }
+  function addManyToPlaylist(pid: string, tids: string[]) {
+    const p = playlists.value.find((x) => x.id === pid)
+    if (!p) return 0
+    const before = p.trackIds.length
+    p.trackIds = [...new Set([...p.trackIds, ...tids])]
+    return p.trackIds.length - before
+  }
   function removeFromPlaylist(pid: string, tid: string) {
     const p = playlists.value.find((x) => x.id === pid)
     if (p) p.trackIds = p.trackIds.filter((x) => x !== tid)
+  }
+  function removeManyFromPlaylist(pid: string, tids: string[]) {
+    const p = playlists.value.find((x) => x.id === pid)
+    if (!p) return
+    const drop = new Set(tids)
+    p.trackIds = p.trackIds.filter((id) => !drop.has(id))
+  }
+  function reorderPlaylist(pid: string, fromIndex: number, toIndex: number) {
+    const p = playlists.value.find((x) => x.id === pid)
+    if (!p) return
+    if (fromIndex === toIndex || fromIndex < 0 || toIndex < 0 || fromIndex >= p.trackIds.length || toIndex >= p.trackIds.length) return
+    const next = [...p.trackIds]
+    const [moved] = next.splice(fromIndex, 1)
+    next.splice(toIndex, 0, moved)
+    p.trackIds = next
   }
   function renamePlaylist(pid: string, name: string) {
     const p = playlists.value.find((x) => x.id === pid)
@@ -173,34 +262,58 @@ export const useLibrary = defineStore('library', () => {
   function deletePlaylist(pid: string) {
     playlists.value = playlists.value.filter((x) => x.id !== pid)
   }
+  function batchAddFavorites(ids: string[]) {
+    favorites.value = [...new Set([...ids, ...favorites.value])]
+  }
+  function batchRemoveFavorites(ids: string[]) {
+    const drop = new Set(ids)
+    favorites.value = favorites.value.filter((x) => !drop.has(x))
+  }
 
-  /** 导出/导入：与 Android 端 JSON 备份兼容（favorites / playlists / recents） */
+  /** 导出/导入：兼容 Android 端 JSON 备份（v2 附带 stats 个人播放统计） */
   function exportJson() {
     return JSON.stringify(
-      { app: 'ayer-starradio', version: 1, exportedAt: new Date().toISOString(), favorites: favorites.value, playlists: playlists.value, recents: recents.value },
+      {
+        app: 'ayer-starradio',
+        version: 2,
+        exportedAt: new Date().toISOString(),
+        favorites: favorites.value,
+        playlists: playlists.value,
+        recents: recents.value,
+        stats: stats.value,
+      },
       null,
       2,
     )
   }
-  function importJson(text: string) {
-    const d = JSON.parse(text)
-    const uniq = (a: string[]) => [...new Set(a)]
-    if (Array.isArray(d.favorites)) favorites.value = uniq([...favorites.value, ...d.favorites.map(String)])
-    if (Array.isArray(d.recents)) recents.value = uniq([...recents.value, ...d.recents.map(String)]).slice(0, 50)
-    if (Array.isArray(d.playlists)) {
-      for (const p of d.playlists) {
-        const ids: string[] = (p.trackIds ?? p.track_ids ?? p.tracks ?? []).map((x: unknown) => (typeof x === 'string' ? x : (x as { id: string })?.id)).filter(Boolean)
-        const exist = playlists.value.find((x) => x.id === p.id || x.name === p.name)
-        if (exist) exist.trackIds = uniq([...exist.trackIds, ...ids])
-        else playlists.value.push({ id: p.id || crypto.randomUUID(), name: p.name || '导入歌单', trackIds: ids, createdAt: p.createdAt || Date.now() })
-      }
-    }
+
+  function applyValidatedBackup(parsed: ParsedBackup, strategy: BackupConflictStrategy = 'merge') {
+    const next = applyBackupPlan(
+      { favorites: favorites.value, recents: recents.value, playlists: playlists.value, stats: stats.value },
+      parsed,
+      strategy,
+    )
+    favorites.value = next.favorites
+    recents.value = next.recents
+    playlists.value = next.playlists
+    stats.value = next.stats
+  }
+
+  function importJson(text: string, strategy: BackupConflictStrategy = 'merge') {
+    const res = validateBackupJson(text, playlists.value)
+    if (!res.ok || !res.data) throw new Error(res.error || '备份文件格式无效')
+    applyValidatedBackup(res.data, strategy)
+    return res
   }
 
   return {
     localTracks, allTracks, offlineIds, progress, usingOfflineSnapshot, isOffline, download, downloadAll, removeDownload, clearDownloads, importLocal, removeLocal,
     tracks, loading, error, favorites, playlists, recents, newIds, albums, artists,
+    stats, totalPlays, topTracks, recordPlay, recordListenSeconds, getPlayCount, clearStats,
+    searchHistory, addSearchHistory, removeSearchHistory, clearSearchHistory,
     get, pick, refresh, dismissNew, isFav, toggleFav, addRecent,
-    createPlaylist, addToPlaylist, removeFromPlaylist, renamePlaylist, deletePlaylist, exportJson, importJson,
+    createPlaylist, addToPlaylist, addManyToPlaylist, removeFromPlaylist, removeManyFromPlaylist, reorderPlaylist, renamePlaylist, deletePlaylist,
+    batchAddFavorites, batchRemoveFavorites,
+    exportJson, importJson, applyValidatedBackup,
   }
 })

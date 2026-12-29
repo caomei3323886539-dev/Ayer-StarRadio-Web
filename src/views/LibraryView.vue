@@ -14,6 +14,7 @@ const links = [
   { to: '/collection/offline', label: '已下载', icon: 'downloaded' },
   { to: '/collection/local', label: '本机音乐', icon: 'folder' },
   { to: '/collection/recents', label: '最近播放', icon: 'clock' },
+  { to: '/stats', label: '播放统计', icon: 'sliders' },
 ]
 function newPl() {
   const n = prompt('新歌单名称')
